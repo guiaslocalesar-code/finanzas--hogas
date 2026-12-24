@@ -183,6 +183,7 @@ export interface Env {
   PRIVATE_KEY: string;
   GEMINI_API_KEY?: string;
   SESSION_SECRET?: string;
+  DOT_API_TOKEN?: string;
   ASSETS: AssetFetcher;
 }
 
@@ -225,6 +226,7 @@ export interface Transaction {
   date: string;
   createdAt: string;
   dueDate: string;
+  assignedUserId: string;
 }
 
 export type TransactionRecord = Transaction & Record<string, string | number>;
@@ -236,10 +238,12 @@ export interface CreateTransactionInput {
   description: string;
   date: string;
   dueDate: string;
+  assignedUserId?: string;
 }
 
 export interface UpdateTransactionInput {
   id: string;
+  assignedUserId?: string;
   type?: TransactionType;
   amount?: number;
   category?: string;

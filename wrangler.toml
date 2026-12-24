@@ -2,6 +2,8 @@
 name = "afinanzas-hogar-worker"
 main = "src/index.ts"
 compatibility_date = "2026-04-08"
+minify = true
+keep_vars = true
 
 [assets]
 directory = "./src/static"

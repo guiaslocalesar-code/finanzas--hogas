@@ -2,6 +2,7 @@ import { getGoogleAccessToken } from "./google-auth";
 import { parseNaranjaWithGemini } from "./gemini";
 import { detectIssuerFromText, extractPdfText, parseDetectedStatement } from "./pdf-statements";
 import { generateSalt, hashPassword } from "./auth";
+import { isMissingSheetRange, prefetchedValues } from "./sheets";
 import {
   ACCOUNTS_PAYABLE_HEADERS,
   ACCOUNTS_PAYABLE_SHEET_NAME,
@@ -1344,16 +1345,15 @@ export async function summarizeBudgets(
     .map((row) => rowToBudget(snapshot.headers, row))
     .filter((budget) => budget.monthYear === monthYear);
 
+  const spendingByCategory = new Map<string, number>();
+  for (const transaction of transactions) {
+    if (transaction.type !== "expense" || transaction.date.slice(0, 7) !== monthYear) continue;
+    const category = normalizeForMatch(transaction.category);
+    spendingByCategory.set(category, (spendingByCategory.get(category) ?? 0) + Number(transaction.amount || 0));
+  }
+
   const items = budgets.map((budget) => {
-    const spent = roundCurrency(
-      transactions
-        .filter((transaction) =>
-          transaction.type === "expense" &&
-          transaction.date.slice(0, 7) === monthYear &&
-          normalizeForMatch(transaction.category) === normalizeForMatch(budget.category)
-        )
-        .reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0)
-    );
+    const spent = roundCurrency(spendingByCategory.get(normalizeForMatch(budget.category)) ?? 0);
     const available = roundCurrency(budget.monthlyLimit - spent);
     const percentUsed = budget.monthlyLimit > 0 ? Math.round((spent / budget.monthlyLimit) * 10000) / 100 : 0;
 
@@ -1463,6 +1463,11 @@ export async function listAppUsers(env: Env): Promise<AppUserRecord[]> {
     .filter((row) => row.some((cell) => normalizeCell(cell) !== ""))
     .map((row) => rowToAppUser(snapshot.headers, row))
     .sort((left, right) => left.displayName.localeCompare(right.displayName));
+}
+
+export async function listActiveAssignees(env: Env): Promise<Array<Pick<AppUserRecord, "userId" | "displayName">>> {
+  const users = await listAppUsers(env);
+  return users.filter((user) => user.active).map(({ userId, displayName }) => ({ userId, displayName }));
 }
 
 export async function getAppUserByUsername(env: Env, username: string): Promise<AppUserRecord | null> {
@@ -1700,16 +1705,18 @@ async function upsertAppSettingWithSnapshot(
 }
 
 export async function getCardsDashboard(env: Env, yearMonth = currentYearMonthString()): Promise<CardsDashboardResponse> {
-  const cards = await listCards(env);
-  const statements = await listCardSummaries(env);
-  const forecast = await getInstallmentForecast(env).catch((error) => {
-    console.error("[cards-dashboard] forecast-failed", error);
-    return emptyInstallmentForecast();
-  });
-  const reimbursements = await listBusinessReimbursements(env).catch((error) => {
-    console.error("[cards-dashboard] reimbursements-failed", error);
-    return [] as BusinessReimbursementRecord[];
-  });
+  const [cards, statements, forecast, reimbursements] = await Promise.all([
+    listCards(env),
+    listCardSummaries(env),
+    getInstallmentForecast(env).catch((error) => {
+      console.error("[cards-dashboard] forecast-failed", error);
+      return emptyInstallmentForecast();
+    }),
+    listBusinessReimbursements(env).catch((error) => {
+      console.error("[cards-dashboard] reimbursements-failed", error);
+      return [] as BusinessReimbursementRecord[];
+    })
+  ]);
   const statementsForMonth = statements
     .filter((statement) => statementYearMonth(statement) === yearMonth)
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
@@ -1978,6 +1985,12 @@ async function readModuleSheet(
   sheetName: string,
   headers: readonly string[]
 ): Promise<SheetSnapshot> {
+  const prefetched = prefetchedValues(env, sheetName);
+  if (prefetched) {
+    const snapshot = completeModuleSnapshot(prefetched, headers);
+    if (snapshot) return snapshot;
+  }
+
   const cached = readCacheEntryValue(sheetSnapshotCache, sheetCacheKey(env, sheetName));
   if (cached) {
     return cloneSheetSnapshot(cached);
@@ -1988,14 +2001,24 @@ async function readModuleSheet(
     sheetCacheKey(env, sheetName),
     SHEET_SNAPSHOT_CACHE_TTL_MS,
     async () => {
+      const readValues = async () => {
+        const response = await sheetsRequest(
+          env,
+          `/values/${encodeURIComponent(`${sheetName}${DEFAULT_SHEET_RANGE_SUFFIX}`)}?majorDimension=ROWS`,
+          "sheet-read"
+        );
+        return ((await response.json()) as GoogleValuesResponse).values ?? [];
+      };
+
+      try {
+        const snapshot = completeModuleSnapshot(await readValues(), headers);
+        if (snapshot) return snapshot;
+      } catch (error) {
+        if (!isMissingSheetRange(error)) throw error;
+      }
+
       await ensureModuleSheet(env, { sheetName, headers });
-      const response = await sheetsRequest(
-        env,
-        `/values/${encodeURIComponent(`${sheetName}${DEFAULT_SHEET_RANGE_SUFFIX}`)}?majorDimension=ROWS`,
-        "sheet-read"
-      );
-      const data = (await response.json()) as GoogleValuesResponse;
-      const values = data.values ?? [];
+      const values = await readValues();
       const detectedHeaders = values[0]?.map((header) => normalizeCell(header)).filter(Boolean) ?? [...headers];
 
       return {
@@ -2006,6 +2029,12 @@ async function readModuleSheet(
   );
 
   return cloneSheetSnapshot(snapshot);
+}
+
+function completeModuleSnapshot(values: string[][], requiredHeaders: readonly string[]): SheetSnapshot | null {
+  const headers = values[0]?.map((header) => normalizeCell(header)).filter(Boolean) ?? [];
+  if (!requiredHeaders.every((header) => headers.includes(header))) return null;
+  return { headers, rows: values.slice(1) };
 }
 
 async function appendRow(

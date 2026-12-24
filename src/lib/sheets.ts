@@ -14,7 +14,46 @@ import {
 } from "./types";
 
 const GOOGLE_SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets";
-const READ_RANGE = `${SHEET_NAME}!A:Z`;
+const READ_RANGE = SHEET_NAME;
+const ASSIGNEE_HEADER = "assignedUserId";
+
+type SheetReadEnv = Env & { prefetchedSheetValues?: ReadonlyMap<string, string[][]> };
+
+export function prefetchedValues(env: SheetReadEnv, sheetName: string): string[][] | undefined {
+  return env.prefetchedSheetValues?.get(sheetName);
+}
+
+export function isMissingSheetRange(error: unknown): boolean {
+  return error instanceof AppError && /status=400\b.*unable to parse range/is.test(error.details ?? "");
+}
+
+export async function prefetchSheets(env: Env, sheetNames: readonly string[]): Promise<SheetReadEnv> {
+  async function readBatch(names: readonly string[]): Promise<SheetReadEnv> {
+    if (names.length === 0) return env;
+    const params = new URLSearchParams({ majorDimension: "ROWS" });
+    for (const name of names) params.append("ranges", name === SHEET_NAME ? READ_RANGE : `${name}!A:Z`);
+    const response = await sheetsRequest(env, `/values:batchGet?${params}`, "sheet-read");
+    const data = (await response.json()) as { valueRanges?: GoogleValuesResponse[] };
+    if (data.valueRanges?.length !== names.length) return env;
+
+    return {
+      ...env,
+      prefetchedSheetValues: new Map(names.map((name, index) => [name, data.valueRanges?.[index]?.values ?? []]))
+    };
+  }
+
+  try {
+    return await readBatch(sheetNames);
+  } catch (error) {
+    if (!isMissingSheetRange(error)) throw error;
+  }
+
+  const response = await sheetsRequest(env, `?fields=${encodeURIComponent("sheets(properties(title))")}`, "sheet-read");
+  const metadata = (await response.json()) as GoogleSpreadsheetResponse;
+  const existing = new Set(metadata.sheets?.map((item) => item.properties?.title) ?? []);
+  const names = sheetNames.filter((name) => existing.has(name));
+  return names.length === sheetNames.length ? env : readBatch(names);
+}
 
 export async function listTransactions(env: Env): Promise<TransactionRecord[]> {
   const snapshot = await getSheetSnapshot(env);
@@ -41,11 +80,13 @@ export async function createTransaction(
   transaction: CreateTransactionInput & { id: string; createdAt: string }
 ): Promise<TransactionRecord> {
   const snapshot = await getSheetSnapshot(env);
-  const rowValues = buildRowValues(snapshot.headers, transaction);
+  const headers = await transactionWriteHeaders(env, snapshot.headers, transaction.assignedUserId);
+  const rowValues = buildRowValues(headers, transaction);
+  const headerRange = `${SHEET_NAME}!A1:${columnNumberToLetter(headers.length)}1`;
 
   await sheetsRequest(
     env,
-    `/values/${encodeURIComponent(`${SHEET_NAME}!A1:Z1`)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    `/values/${encodeURIComponent(headerRange)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     "sheet-write",
     {
       method: "POST",
@@ -56,7 +97,73 @@ export async function createTransaction(
     }
   );
 
-  return rowToTransaction(snapshot.headers, rowValues);
+  return rowToTransaction(headers, rowValues);
+}
+
+export async function createAgentTransaction(
+  env: Env,
+  input: CreateTransactionInput,
+  requestId: string
+): Promise<TransactionRecord> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`finanzas-hogar:${requestId}`));
+  const id = `dot-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  const metadataId = (new DataView(digest).getUint32(0) & 0x7fffffff) || 1;
+  const snapshot = await getSheetSnapshot(env);
+  const existing = findRowById(snapshot, id);
+  if (existing) return validateAgentRetry(rowToTransaction(snapshot.headers, existing.row), input);
+
+  const [headers, sheetId] = await Promise.all([
+    transactionWriteHeaders(env, snapshot.headers, input.assignedUserId),
+    getSheetId(env)
+  ]);
+  const row = buildRowValues(headers, { ...input, id, createdAt: new Date().toISOString() });
+
+  try {
+    await sheetsRequest(env, ":batchUpdate", "sheet-write", {
+      method: "POST",
+      body: JSON.stringify({
+        requests: [
+          {
+            createDeveloperMetadata: {
+              developerMetadata: {
+                metadataId,
+                metadataKey: "finanzas_hogar_dot_request",
+                metadataValue: id,
+                location: { spreadsheet: true },
+                visibility: "PROJECT"
+              }
+            }
+          },
+          {
+            appendCells: {
+              sheetId,
+              fields: "userEnteredValue",
+              rows: [{ values: row.map((value, index) => ({
+                userEnteredValue: headers[index] === "amount" ? { numberValue: input.amount } : { stringValue: value }
+              })) }]
+            }
+          }
+        ]
+      })
+    });
+  } catch (error) {
+    // Sheets applies the marker and row atomically. A lost response or a repeated request can only reuse that row.
+    const latest = await getSheetSnapshot(env);
+    const prior = findRowById(latest, id);
+    if (prior) return validateAgentRetry(rowToTransaction(latest.headers, prior.row), input);
+    throw error;
+  }
+
+  return rowToTransaction(headers, row);
+}
+
+function validateAgentRetry(record: TransactionRecord, input: CreateTransactionInput): TransactionRecord {
+  if (record.type !== input.type || record.amount !== input.amount || record.category !== input.category ||
+      record.description !== input.description || record.date !== input.date || record.dueDate !== input.dueDate ||
+      record.assignedUserId !== (input.assignedUserId ?? "")) {
+    throw new AppError("validate", "Este identificador ya se usó para otro movimiento o el movimiento fue editado.", undefined, 409);
+  }
+  return record;
 }
 
 export async function updateTransaction(
@@ -75,8 +182,9 @@ export async function updateTransaction(
     ...currentRecord,
     ...patch
   };
-  const updatedRowValues = buildRowValues(snapshot.headers, mergedRecord);
-  const endColumn = columnNumberToLetter(snapshot.headers.length);
+  const headers = await transactionWriteHeaders(env, snapshot.headers, patch.assignedUserId);
+  const updatedRowValues = buildRowValues(headers, mergedRecord, match.row);
+  const endColumn = columnNumberToLetter(headers.length);
   const rowNumber = match.index + 2;
 
   await sheetsRequest(
@@ -92,7 +200,13 @@ export async function updateTransaction(
     }
   );
 
-  return rowToTransaction(snapshot.headers, updatedRowValues);
+  return rowToTransaction(headers, updatedRowValues);
+}
+
+async function transactionWriteHeaders(env: Env, headers: string[], assignedUserId?: string): Promise<string[]> {
+  if (!assignedUserId || headers.includes(ASSIGNEE_HEADER)) return headers;
+  await appendHeader(env, headers.length + 1, ASSIGNEE_HEADER);
+  return [...headers, ASSIGNEE_HEADER];
 }
 
 export async function deleteTransaction(env: Env, id: string): Promise<boolean> {
@@ -145,7 +259,7 @@ async function getSheetSnapshot(env: Env): Promise<SheetSnapshot> {
   const values = await getSheetValues(env);
 
   try {
-    const rawHeaders = values[0]?.map((header) => normalizeCell(header)).filter(Boolean) ?? [];
+    const rawHeaders = values[0]?.map((header) => normalizeCell(header)) ?? [];
     console.log("[sheets] Snapshot loaded", {
       spreadsheetId: env.SPREADSHEET_ID,
       sheetName: SHEET_NAME,
@@ -154,7 +268,7 @@ async function getSheetSnapshot(env: Env): Promise<SheetSnapshot> {
       detectedHeaders: rawHeaders
     });
 
-    if (rawHeaders.length > 0) {
+    if (rawHeaders.some(Boolean)) {
       if (!rawHeaders.includes("dueDate")) {
         console.log("[sheets] dueDate header missing, migrating sheet", {
           spreadsheetId: env.SPREADSHEET_ID,
@@ -239,6 +353,9 @@ async function appendHeader(env: Env, columnNumber: number, header: string): Pro
 }
 
 async function getSheetValues(env: Env): Promise<string[][]> {
+  const prefetched = prefetchedValues(env, SHEET_NAME);
+  if (prefetched) return prefetched;
+
   console.log("[sheets] Reading values", {
     spreadsheetId: env.SPREADSHEET_ID,
     sheetName: SHEET_NAME,
@@ -325,7 +442,12 @@ async function sheetsRequest(
       status: response.status,
       body: errorText
     });
-    throw new AppError(step, "Google Sheets API request failed.", `status=${response.status} body=${errorText}`);
+    throw new AppError(
+      step,
+      response.status === 429 ? "Google Sheets alcanzó un límite temporal. Esperá unos segundos y probá de nuevo." : "Google Sheets API request failed.",
+      `status=${response.status} body=${errorText}`,
+      response.status === 429 ? 429 : undefined
+    );
   }
 
   return response;
@@ -389,19 +511,20 @@ function rowToTransaction(headers: string[], row: string[]): TransactionRecord {
     description: stringValue(record.description),
     date: stringValue(record.date),
     createdAt: stringValue(record.createdAt),
-    dueDate: stringValue(record.dueDate)
+    dueDate: stringValue(record.dueDate),
+    assignedUserId: stringValue(record.assignedUserId)
   };
 }
 
 function rowToObject(headers: string[], row: string[]): Record<string, string> {
   return headers.reduce<Record<string, string>>((result, header, index) => {
-    result[header] = normalizeCell(row[index]);
+    if (header) result[header] = normalizeCell(row[index]);
     return result;
   }, {});
 }
 
-function buildRowValues<T extends object>(headers: string[], record: T): string[] {
-  return headers.map((header) => stringifyCellValue(record[header as keyof T]));
+function buildRowValues<T extends object>(headers: string[], record: T, originalRow: string[] = []): string[] {
+  return headers.map((header, index) => header ? stringifyCellValue(record[header as keyof T]) : originalRow[index] ?? "");
 }
 
 function stringifyCellValue(value: unknown): string {

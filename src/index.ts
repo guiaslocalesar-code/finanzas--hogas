@@ -1,5 +1,7 @@
 import { Context, Hono } from "hono";
+import { bearerAuth } from "hono/bearer-auth";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { HTTPException } from "hono/http-exception";
 import { createSessionToken, SESSION_COOKIE_NAME, sessionMaxAgeSeconds, verifySessionToken } from "./lib/auth";
 import { runParserSmokeTests } from "./lib/pdf-statements";
 import {
@@ -23,6 +25,7 @@ import {
   getInstallmentForecast,
   initializeFinanceModuleSheets,
   listAppUsers,
+  listActiveAssignees,
   listAccountsPayable,
   listBusinessReimbursements,
   listBudgets,
@@ -50,6 +53,7 @@ import {
   debugSheets,
   deleteTransaction,
   listTransactions,
+  prefetchSheets,
   updateTransaction
 } from "./lib/sheets";
 import type {
@@ -64,7 +68,19 @@ import type {
   TransactionType,
   UpdateTransactionInput
 } from "./lib/types";
-import { AppError, DEFAULT_HEADERS, SHEET_NAME } from "./lib/types";
+import {
+  APP_SETTINGS_SHEET_NAME,
+  APP_USER_SHEET_NAME,
+  ACCOUNTS_PAYABLE_SHEET_NAME,
+  AppError,
+  BUDGET_SHEET_NAME,
+  BUSINESS_REIMBURSEMENT_SHEET_NAME,
+  CARD_SHEET_NAME,
+  CARD_SUMMARY_SHEET_NAME,
+  DEFAULT_HEADERS,
+  INSTALLMENT_DETAIL_SHEET_NAME,
+  SHEET_NAME
+} from "./lib/types";
 
 const app = new Hono<{ Bindings: Env; Variables: { sessionUser: SessionUser } }>();
 
@@ -76,9 +92,36 @@ app.get("/health", (c) => {
   return c.json({ ok: true });
 });
 
+app.use("/mcp", async (c, next) => {
+  const token = c.env.DOT_API_TOKEN?.trim();
+  if (!token) return c.notFound();
+
+  const origin = c.req.header("Origin");
+  if (origin && origin !== new URL(c.req.url).origin) {
+    return c.json({ error: "Origin not allowed." }, 403);
+  }
+
+  c.header("Cache-Control", "no-store");
+  return bearerAuth({ token })(c, next);
+});
+
+app.post("/mcp", async (c) => {
+  const { handleAgentRequest } = await import("./lib/agent");
+  return handleAgentRequest(c.req.raw, c.env);
+});
+
+app.on(["GET", "DELETE"], "/mcp", (c) => {
+  c.header("Allow", "POST");
+  return c.body(null, 405);
+});
+
 app.get("/api/auth/session", async (c) => {
-  const [users, branding] = await Promise.all([listAppUsers(c.env), getBrandingSettings(c.env)]);
-  const sessionUser = await readSessionUser(c);
+  const env = await prefetchSheets(c.env, [APP_USER_SHEET_NAME, APP_SETTINGS_SHEET_NAME]);
+  const [users, branding, sessionUser] = await Promise.all([
+    listAppUsers(env),
+    getBrandingSettings(env),
+    readSessionUser(c, env)
+  ]);
 
   return c.json({
     ok: true,
@@ -203,6 +246,30 @@ app.use("/debug/*", async (c, next) => {
   await next();
 });
 
+app.get("/api/overview", async (c) => {
+  const month = normalizeYearMonthQuery(c.req.query("yearMonth")) ?? new Date().toISOString().slice(0, 7);
+  const env = await prefetchSheets(c.env, [
+    SHEET_NAME,
+    CARD_SHEET_NAME,
+    CARD_SUMMARY_SHEET_NAME,
+    INSTALLMENT_DETAIL_SHEET_NAME,
+    BUSINESS_REIMBURSEMENT_SHEET_NAME,
+    ACCOUNTS_PAYABLE_SHEET_NAME,
+    BUDGET_SHEET_NAME,
+    APP_USER_SHEET_NAME
+  ]);
+  const transactions = listTransactions(env);
+  const [movements, dashboard, assignees, accountsPayable, budgetSummary] = await Promise.all([
+    transactions,
+    getCardsDashboard(env, month),
+    listActiveAssignees(env),
+    listAccountsPayable(env),
+    transactions.then((items) => summarizeBudgets(env, items, month))
+  ]);
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ transactions: movements, dashboard, assignees, accountsPayable, budgetSummary });
+});
+
 app.get("/api/transactions", async (c) => {
   try {
     const transactions = await listTransactions(c.env);
@@ -234,6 +301,10 @@ app.post("/api/transactions", async (c) => {
     return c.json({ error: input.error }, 400);
   }
 
+  if (input.value.assignedUserId && !(await getAppUserById(c.env, input.value.assignedUserId))?.active) {
+    return c.json({ error: "La persona asignada no está activa." }, 400);
+  }
+
   const transaction = await createTransaction(c.env, {
     ...input.value,
     id: Date.now().toString(),
@@ -254,6 +325,10 @@ app.patch("/api/transactions", async (c) => {
 
   if (!input.ok) {
     return c.json({ error: input.error }, 400);
+  }
+
+  if (input.value.assignedUserId && !(await getAppUserById(c.env, input.value.assignedUserId))?.active) {
+    return c.json({ error: "La persona asignada no está activa." }, 400);
   }
 
   const transaction = await updateTransaction(c.env, input.value);
@@ -1001,6 +1076,7 @@ app.notFound(async (c) => {
 });
 
 app.onError((error, c) => {
+  if (error instanceof HTTPException) return error.getResponse();
   console.error(error);
   const appError = toAppError(error, "parse");
   return c.json(
@@ -1047,7 +1123,8 @@ function validateCreateInput(
       category: stringField(payload.category),
       description: stringField(payload.description),
       date: dateField(payload.date),
-      dueDate: dateField(payload.dueDate)
+      dueDate: dateField(payload.dueDate),
+      assignedUserId: stringField(payload.assignedUserId)
     }
   };
 }
@@ -1093,6 +1170,10 @@ function validateUpdateInput(
 
   if ("dueDate" in payload) {
     value.dueDate = dateField(payload.dueDate);
+  }
+
+  if ("assignedUserId" in payload) {
+    value.assignedUserId = stringField(payload.assignedUserId);
   }
 
   return { ok: true, value };
@@ -1542,7 +1623,8 @@ function toPublicUser(user: {
 }
 
 async function readSessionUser(
-  c: Context<{ Bindings: Env; Variables: { sessionUser: SessionUser } }>
+  c: Context<{ Bindings: Env; Variables: { sessionUser: SessionUser } }>,
+  env = c.env
 ): Promise<SessionUser | null> {
   const token = getCookie(c, SESSION_COOKIE_NAME);
   if (!token) {
@@ -1554,7 +1636,7 @@ async function readSessionUser(
     return null;
   }
 
-  const persistedUser = await getAppUserById(c.env, sessionUser.userId);
+  const persistedUser = await getAppUserById(env, sessionUser.userId);
   if (!persistedUser || !persistedUser.active) {
     return null;
   }

@@ -13,7 +13,6 @@
   <link id="appManifest" rel="manifest" href="">
   <title>FinanzasHogar</title>
   <link href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,600,700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <style>
     :root,[data-theme="light"]{--bg:#f2f1ed;--surface:#ffffff;--surface2:#f8f7f5;--surface-off:#eceae5;--divider:#e0ddd7;--border:#ccc9c1;--text:#1e1c18;--text-m:#78756e;--text-f:#b5b2aa;--text-inv:#f8f7f5;--primary:#016870;--primary-h:#0b4d53;--primary-hl:#cfe3e4;--primary-hl2:#e6f2f2;--success:#3a6e1e;--success-hl:#cce0c5;--error:#a01e3c;--error-hl:#e4c5ce;--warning:#8a3b0e;--warning-hl:#deccbf;--warning-hl2:#f0e6de;--font:'Satoshi','Inter',sans-serif;--tr:200ms cubic-bezier(.16,1,.3,1);--sh-sm:0 1px 4px rgba(0,0,0,.08);--sh-md:0 4px 18px rgba(0,0,0,.10);--sh-lg:0 16px 48px rgba(0,0,0,.14)}
     [data-theme="dark"]{--bg:#131211;--surface:#1d1c1a;--surface2:#222120;--surface-off:#191817;--divider:#2b2926;--border:#383532;--text:#d4d2ce;--text-m:#9a978f;--text-f:#4e4c49;--text-inv:#222120;--primary:#4da6ae;--primary-h:#3a8890;--primary-hl:#1c3436;--primary-hl2:#213a3c;--success:#68a83e;--success-hl:#223317;--error:#d85f6e;--error-hl:#3c1e24;--warning:#be5e2e;--warning-hl:#392016;--warning-hl2:#42261b;--sh-sm:0 1px 4px rgba(0,0,0,.28);--sh-md:0 4px 18px rgba(0,0,0,.38);--sh-lg:0 16px 48px rgba(0,0,0,.55)}
@@ -38,6 +37,23 @@
     .fab{position:fixed;bottom:28px;right:28px;width:62px;height:62px;border-radius:99px;background:var(--primary);color:var(--text-inv);box-shadow:var(--sh-lg);display:flex;align-items:center;justify-content:center;z-index:40}.overlay{position:fixed;inset:0;background:rgba(0,0,0,.52);display:flex;align-items:flex-end;justify-content:center;z-index:200;opacity:0;pointer-events:none;transition:opacity var(--tr)}.overlay.open{opacity:1;pointer-events:all}.modal{background:var(--surface);border-radius:24px 24px 0 0;padding:20px 20px 32px;width:100%;max-width:560px;transform:translateY(100%);transition:transform 350ms cubic-bezier(.16,1,.3,1);max-height:94vh;overflow-y:auto}.overlay.open .modal{transform:translateY(0)}.modal-pill{width:36px;height:4px;background:var(--border);border-radius:99px;margin:0 auto 20px}.modal-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}.modal-title{font-size:20px;font-weight:800}.edit-badge{font-size:12px;background:var(--warning-hl);color:var(--warning);padding:3px 10px;border-radius:99px;font-weight:700;display:none;margin-left:8px}.edit-badge.show{display:inline}.type-toggle{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px}.type-btn{padding:14px;border-radius:12px;font-size:16px;font-weight:700;border:2px solid var(--border);color:var(--text-m);background:var(--surface-off);min-height:52px}.type-btn.on.inc{border-color:var(--success);background:var(--success-hl);color:var(--success)}.type-btn.on.exp{border-color:var(--error);background:var(--error-hl);color:var(--error)}.auth-overlay{position:fixed;inset:0;background:rgba(19,18,17,.42);backdrop-filter:blur(8px);z-index:800;display:flex;align-items:center;justify-content:center;padding:20px}.auth-card{width:100%;max-width:460px;background:var(--surface);border:1.5px solid var(--divider);border-radius:24px;padding:24px;box-shadow:var(--sh-lg)}.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:20px;color:var(--primary)}.auth-brand img{width:38px;height:38px;object-fit:contain;border-radius:10px}.hidden{display:none!important}
     @media(max-width:768px){.app{padding:0 14px 110px}.header{align-items:flex-start}.header-r{width:100%}.month-nav{flex:1;justify-content:space-between}.kpi-grid,.kpi-grid.kpi-grid-4,.charts-wrap,.grid-2,.field-grid,.field-grid-3{grid-template-columns:1fr}.chart-wrap{height:190px}.tx,.list-row{padding:16px}.tx-right,.list-side{align-items:flex-start}.fab{bottom:20px;right:16px;width:60px;height:60px}.modal{max-width:none}}
     @media(max-width:480px){body{font-size:15px}.kpi-val{font-size:34px}.logo{font-size:18px}.btn-refresh,.btn-icon,.nav-tab,.finput,.fsel,.ftext,.mini-btn{min-height:48px}}
+    .app{padding-bottom:calc(118px + env(safe-area-inset-bottom,0px))}
+    .bottom-nav{position:fixed;z-index:36;left:50%;bottom:0;transform:translateX(-50%);width:min(100%,620px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));background:var(--surface);border:1px solid var(--border);border-radius:20px 20px 0 0;box-shadow:var(--sh-lg)}
+    .bottom-nav .nav-tab,.nav-more>summary{display:flex;min-width:0;min-height:52px;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:5px 2px;border:0;border-radius:12px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:clamp(10px,2.75vw,12px);font-weight:700;text-align:center}
+    .bottom-nav .nav-tab.on,.nav-more .on{background:var(--primary);color:var(--text-inv)}
+    .bottom-nav svg{width:21px;height:21px;flex:none}
+    .nav-more{position:relative;min-width:0}
+    .nav-more>summary{list-style:none}
+    .nav-more>summary::-webkit-details-marker{display:none}
+    .nav-more-menu{position:absolute;right:0;bottom:calc(100% + 12px);min-width:176px;display:grid;gap:2px;padding:6px;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:var(--sh-lg)}
+    .nav-more-menu .nav-tab{align-items:flex-start;padding:10px 13px;min-height:44px;font-size:14px;white-space:normal}
+    .nav-more-menu [hidden]{display:none}
+    .fab{bottom:calc(81px + env(safe-area-inset-bottom,0px))}
+    .panel-load-status{padding:10px 0;font-size:13px;font-weight:650}
+    .tx-open{border:0;background:transparent;color:inherit;text-align:start;cursor:pointer;font:inherit}
+    .tx-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .tx-filters .fsel{width:auto;max-width:100%;padding:7px 10px;font-size:13px}
+    @media(max-width:480px){.bottom-nav{border-radius:18px 18px 0 0}.tx-filters{width:100%}.tx-filters .fsel{min-height:40px}}
   </style>
 </head>
 <body>
@@ -54,16 +70,22 @@
         <button class="btn-refresh" type="button" id="logoutBtn" onclick="logoutSession()" hidden>Salir</button>
       </div>
     </header>
-    <div class="nav-tabs">
-      <button class="nav-tab on" type="button" data-panel="summaryPanel">Resumen</button>
-      <button class="nav-tab" type="button" data-panel="cardsPanel">Tarjetas</button>
-      <button class="nav-tab" type="button" data-panel="statementsPanel">Resúmenes</button>
-      <button class="nav-tab" type="button" data-panel="installmentsPanel">Cuotas</button>
-      <button class="nav-tab" type="button" data-panel="reimbursementsPanel">Reintegros</button>
-      <button class="nav-tab" type="button" data-panel="duePanel">Vencimientos</button>
-      <button class="nav-tab" type="button" data-panel="budgetsPanel">Presupuestos</button>
-      <button class="nav-tab" type="button" data-panel="settingsPanel" id="settingsTab" hidden>Ajustes</button>
-    </div>
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button class="nav-tab on" type="button" data-panel="summaryPanel" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/></svg>Inicio</button>
+      <button class="nav-tab" type="button" data-panel="cardsPanel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-14 5h4"/></svg>Tarjetas</button>
+      <button class="nav-tab" type="button" data-panel="duePanel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 10h16m-11 5h6"/></svg>Vencimientos</button>
+      <button class="nav-tab" type="button" data-panel="budgetsPanel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M7 17v-5m5 5V5m5 12V8" stroke-linecap="round"/></svg>Presupuesto</button>
+      <details class="nav-more" id="moreNav">
+        <summary id="moreNavButton"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</summary>
+        <div class="nav-more-menu">
+          <button class="nav-tab" type="button" data-panel="statementsPanel">Resúmenes</button>
+          <button class="nav-tab" type="button" data-panel="installmentsPanel">Cuotas</button>
+          <button class="nav-tab" type="button" data-panel="reimbursementsPanel">Reintegros</button>
+          <button class="nav-tab" type="button" data-panel="settingsPanel" id="settingsTab" hidden>Ajustes</button>
+        </div>
+      </details>
+    </nav>
+    <div class="panel-load-status" id="panelLoadStatus" role="status" hidden></div>
     <section class="panel on" id="summaryPanel">
       <div class="kpi-grid">
         <div class="kpi-card bal"><div class="kpi-label">Balance</div><div class="kpi-val bal" id="kBal">$0</div><div class="kpi-sub" id="kBalSub">-</div></div>
@@ -94,7 +116,7 @@
         <div class="chart-card"><div class="chart-title">Gastos por categoría</div><div class="chart-wrap"><canvas id="cDonut"></canvas></div></div>
         <div class="chart-card"><div class="chart-title">Últimos 6 meses</div><div class="chart-wrap"><canvas id="cBar"></canvas></div></div>
       </div>
-      <div class="sec-hdr"><span class="sec-title">Movimientos</span><div class="filter-tabs"><button class="ftab on" type="button" onclick="setFilter('all',this)">Todos</button><button class="ftab" type="button" onclick="setFilter('income',this)">Ingresos</button><button class="ftab" type="button" onclick="setFilter('expense',this)">Gastos</button></div></div>
+      <div class="sec-hdr"><span class="sec-title">Movimientos</span><div class="tx-filters"><div class="filter-tabs"><button class="ftab on" type="button" onclick="setFilter('all',this)">Todos</button><button class="ftab" type="button" onclick="setFilter('income',this)">Ingresos</button><button class="ftab" type="button" onclick="setFilter('expense',this)">Gastos</button></div><select class="fsel" id="transactionPersonFilter" aria-label="Filtrar movimientos por persona" onchange="renderList(getMonthTxs())"><option value="">Todas las personas</option><option value="unassigned">Sin asignar</option></select><input class="fsel" id="historyMonth" type="month" aria-label="Mes del historial" onchange="goToHistoryMonth(this.value)"></div></div>
       <div class="edit-hint"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>Tocá cualquier fila para editar</div>
       <div class="tx-list" id="txList"></div>
     </section>
@@ -326,20 +348,28 @@
   </div>
   <button class="fab" type="button" id="globalFab" onclick="handleFab()" aria-label="Agregar" hidden><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"></path></svg></button>
   <div class="overlay" id="statementPaymentOverlay" onclick="handleStatementPaymentOvClick(event)"><div class="modal"><div class="modal-pill"></div><div class="modal-hdr"><span class="modal-title" id="statementPaymentTitle">Registrar pago</span><button class="btn-icon" type="button" onclick="closeStatementPayment()" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div><input type="hidden" id="statementPaymentSummaryId"><div class="fgrp"><label class="flbl" for="statementPaymentAmount">Monto pagado</label><input class="finput" id="statementPaymentAmount" type="number" min="0" step="0.01"></div><div class="fgrp"><label class="flbl" for="statementPaymentDate">Fecha de pago</label><input class="finput" id="statementPaymentDate" type="date"></div><div class="inline-status" id="statementPaymentStatus">Este pago se registra como egreso en Transacciones.</div><button class="btn-submit" type="button" id="statementPaymentSubmitBtn" onclick="submitStatementPayment()">Registrar pago</button></div></div>
-  <div class="overlay" id="overlay" onclick="handleOvClick(event)"><div class="modal"><div class="modal-pill"></div><div class="modal-hdr"><div style="display:flex;align-items:center"><span class="modal-title" id="mTitle">Nuevo movimiento</span><span class="edit-badge" id="editBadge">Editando</span></div><button class="btn-icon" type="button" onclick="closeModal()" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div><div class="type-toggle"><button class="type-btn on inc" type="button" id="bInc" onclick="setType('income')">↑ Ingreso</button><button class="type-btn exp" type="button" id="bExp" onclick="setType('expense')">↓ Gasto</button></div><div class="fgrp"><label class="flbl" for="fAmt">Monto ($)</label><input type="number" id="fAmt" class="finput" placeholder="0" min="0" step="1" inputmode="numeric" style="font-size:20px;font-weight:700"></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fCat">Categoría</label><select id="fCat" class="fsel"></select></div><div class="fgrp"><label class="flbl" for="fDesc">Descripción<span class="flbl-opt">opcional</span></label><input type="text" id="fDesc" class="finput" placeholder="Ej: Coto, Rappi..."></div></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fDate">Fecha</label><input type="date" id="fDate" class="finput"></div><div class="fgrp"><label class="flbl" for="fDue">Vencimiento<span class="flbl-opt">opcional</span></label><input type="date" id="fDue" class="finput"><div class="hint">Para tarjetas y servicios</div></div></div><button class="btn-submit" type="button" id="bSubmit" onclick="submitTx()">Agregar movimiento</button><button class="btn-ghost" type="button" id="bDelEdit" onclick="deleteFromEdit()" style="margin-top:10px;display:none;border-color:var(--error-hl);color:var(--error)">Eliminar movimiento</button></div></div>
+  <div class="overlay" id="overlay" onclick="handleOvClick(event)"><div class="modal"><div class="modal-pill"></div><div class="modal-hdr"><div style="display:flex;align-items:center"><span class="modal-title" id="mTitle">Nuevo movimiento</span><span class="edit-badge" id="editBadge">Editando</span></div><button class="btn-icon" type="button" onclick="closeModal()" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div><div class="type-toggle"><button class="type-btn on inc" type="button" id="bInc" onclick="setType('income')">↑ Ingreso</button><button class="type-btn exp" type="button" id="bExp" onclick="setType('expense')">↓ Gasto</button></div><div class="fgrp"><label class="flbl" for="fAmt">Monto ($)</label><input type="number" id="fAmt" class="finput" placeholder="0" min="0" step="1" inputmode="numeric" style="font-size:20px;font-weight:700"></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fCat">Categoría</label><select id="fCat" class="fsel"></select></div><div class="fgrp"><label class="flbl" for="fDesc">Descripción<span class="flbl-opt">opcional</span></label><input type="text" id="fDesc" class="finput" placeholder="Ej: Coto, Rappi..."></div></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fDate">Fecha</label><input type="date" id="fDate" class="finput"></div><div class="fgrp"><label class="flbl" for="fDue">Vencimiento<span class="flbl-opt">opcional</span></label><input type="date" id="fDue" class="finput"><div class="hint">Para tarjetas y servicios</div></div></div><div class="fgrp"><label class="flbl" for="fAssignee">Asignar a</label><select id="fAssignee" class="fsel"><option value="">Sin asignar</option></select></div><button class="btn-submit" type="button" id="bSubmit" onclick="submitTx()">Agregar movimiento</button><button class="btn-ghost" type="button" id="bDelEdit" onclick="deleteFromEdit()" style="margin-top:10px;display:none;border-color:var(--error-hl);color:var(--error)">Eliminar movimiento</button></div></div>
   <script>
     var txs=[],cards=[],statements=[],installments=[],reimbursements=[],accountsPayable=[],budgets=[],budgetSummary=null,dashboardData=null,statementPreviewData=null,selectedInstallmentMonth="",filter="all",curDate=new Date(),txType="income",editId=null,editingCardId=null,editingInstallmentId=null,currentPanel="summaryPanel",chartD=null,chartB=null,currentUser=null,appBranding={appName:"FinanzasHogar",logoUrl:""},users=[],editingSettingsUserId="",authState={authenticated:false,needsBootstrap:false},quickUnlockState={supported:!!(window.PublicKeyCredential&&navigator.credentials&&typeof navigator.credentials.create==="function"&&typeof navigator.credentials.get==="function"),enabled:false,record:null,pending:false},rememberedLoginState={enabled:false,username:""},inactivityLockState={timeoutMs:5*60*1000,timer:null,bound:false};
     var CATS={income:["Salario","Freelance","Inversión","Alquiler cobrado","Bono","Otro ingreso"],expense:["Supermercado","Comida","Transporte","Servicios","Salud","Educación","Entretenimiento","Ropa","Hogar","Tarjetas","Deudas","Otro gasto"]};
     var ICONS={"Salario":"💼","Freelance":"💻","Inversión":"📈","Alquiler cobrado":"🏠","Bono":"🎁","Otro ingreso":"💰","Supermercado":"🛒","Comida":"🍽️","Transporte":"🚌","Servicios":"💡","Salud":"💊","Educación":"📚","Entretenimiento":"🎬","Ropa":"👕","Hogar":"🏡","Tarjetas":"💳","Deudas":"📋","Otro gasto":"📦"};
+    var assignees=[],overviewSequence=0,lastOverviewAt=0,chartRequest=null,panelLoads=new Map();
+    var numberFormat=new Intl.NumberFormat("es-AR",{maximumFractionDigits:0});
+    var transactionDateFormat=new Intl.DateTimeFormat("es-AR",{day:"numeric",month:"short"});
     var MNS=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"],MNS_S=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-    document.addEventListener("DOMContentLoaded",function(){safeRun("init",function(){setVal("fDate",today());setVal("reimbursementPaymentDate",today());setVal("statementPaymentDate",today());updateMLabel();bindTabs();bindStatementUploadUI();initTheme();setType("expense");loadAll();});});
+    document.addEventListener("DOMContentLoaded",function(){safeRun("init",function(){setVal("fDate",today());setVal("reimbursementPaymentDate",today());setVal("statementPaymentDate",today());updateMLabel();bindTabs();bindTransactionList();bindStatementUploadUI();initTheme();setType("expense");loadAll();});});
+    document.addEventListener("visibilitychange",function(){
+      if(document.hidden||!currentUser||quickUnlockState.pending||Date.now()-lastOverviewAt<30000||!byId("loadScreen").classList.contains("hide"))return;
+      loadOverview().catch(function(error){console.warn("Actualizar resumen",error)});
+      loadVisiblePanel();
+    });
 function byId(id){return document.getElementById(id)} function qsa(sel){return Array.prototype.slice.call(document.querySelectorAll(sel))} function safeRun(label,fn){try{return fn()}catch(error){console.warn(label,error);toast("Hubo un problema en "+label)}} function today(){return new Date().toISOString().split("T")[0]} function currentYearMonth(){return today().slice(0,7)} function activeYearMonth(){return curDate.getFullYear()+"-"+String(curDate.getMonth()+1).padStart(2,"0")} function setVal(id,value){var el=byId(id);if(el)el.value=value==null?"":value} function focusById(id){var el=byId(id);if(!el||typeof el.focus!=="function")return;try{el.focus()}catch(_e){}} function scrollIntoViewById(id){var el=byId(id);if(!el||typeof el.scrollIntoView!=="function")return;try{el.scrollIntoView({behavior:"smooth",block:"start"})}catch(_e){try{el.scrollIntoView(true)}catch(_e2){}}}
     var _manifestObjectUrl=null;
     function ensureHeadLink(id,rel){var el=byId(id);if(!el){el=document.createElement("link");el.id=id;el.rel=rel;document.head.appendChild(el)}else if(rel&&el.rel!==rel){el.rel=rel}return el}
     function ensureHeadMeta(name){var el=document.querySelector("meta[name=\""+name+"\"]");if(!el){el=document.createElement("meta");el.setAttribute("name",name);document.head.appendChild(el)}return el}
     function safeBrandingIconHref(){return appBranding&&appBranding.logoUrl?String(appBranding.logoUrl):""}
     function updatePwaBranding(){try{var iconHref=safeBrandingIconHref(),appName=appBranding&&appBranding.appName?String(appBranding.appName):"FinanzasHogar";ensureHeadMeta("theme-color").setAttribute("content","#016870");ensureHeadMeta("apple-mobile-web-app-title").setAttribute("content",appName);var favicon=ensureHeadLink("appFavicon","icon");if(iconHref){favicon.setAttribute("href",iconHref);favicon.setAttribute("type","image/png")}var apple=ensureHeadLink("appAppleTouchIcon","apple-touch-icon");if(iconHref){apple.setAttribute("href",iconHref)}var manifestLink=ensureHeadLink("appManifest","manifest");var manifest={name:appName,short_name:appName,start_url:"/",scope:"/",display:"standalone",background_color:"#f2f1ed",theme_color:"#016870",icons:[]};if(iconHref){manifest.icons=[{src:iconHref,sizes:"192x192",type:"image/png",purpose:"any maskable"},{src:iconHref,sizes:"512x512",type:"image/png",purpose:"any maskable"}]}if(_manifestObjectUrl)try{URL.revokeObjectURL(_manifestObjectUrl)}catch(_e){};_manifestObjectUrl=URL.createObjectURL(new Blob([JSON.stringify(manifest)],{type:"application/manifest+json"}));manifestLink.setAttribute("href",_manifestObjectUrl)}catch(error){console.warn("updatePwaBranding",error)}}
-    function money(v){return(v<0?"-$":"$")+fmt(Math.abs(Number(v)||0))} function fmt(n){return new Intl.NumberFormat("es-AR",{minimumFractionDigits:0,maximumFractionDigits:0}).format(Number(n)||0)} function esc(s){return String(s||"").replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]})}
+    function money(v){return(v<0?"-$":"$")+fmt(Math.abs(Number(v)||0))} function fmt(n){return numberFormat.format(Number(n)||0)} function esc(s){return String(s||"").replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]})}
     function hasDetectedAmount(value){return Number(value||0)>0}
     function renderDetectedAmountBadge(value,label){return hasDetectedAmount(value)?"<div class='big-amt primary'>"+money(value)+"</div>":"<span class='status-pill missing'>"+esc(label||"No detectado")+"</span>"}
     function renderDetectedAmountText(value,label){return hasDetectedAmount(value)?money(value):String(label||"No detectado")}
@@ -350,23 +380,122 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function showLoading(show){var el=byId("loadScreen");if(el)el.classList[show?"remove":"add"]("hide")} function toast(msg){var el=byId("toast");if(!el)return;el.textContent=msg;el.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(function(){el.classList.remove("show")},2800)}
     function initTheme(){var html=document.documentElement,theme=window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light",toggle=byId("themeTgl");html.setAttribute("data-theme",theme);setThemeIcon(theme);if(toggle)toggle.addEventListener("click",function(){theme=theme==="dark"?"light":"dark";html.setAttribute("data-theme",theme);setThemeIcon(theme);if(chartD||chartB)setTimeout(render,60)})}
     function setThemeIcon(theme){var el=byId("themeTgl");if(!el)return;el.innerHTML=theme==="dark"?"<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='12' cy='12' r='5'></circle><path d='M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42'></path></svg>":"<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'></path></svg>"}
-    function openPanel(panelId){currentPanel=panelId;qsa(".nav-tab").forEach(function(x){x.classList.toggle("on",x.getAttribute("data-panel")===panelId)});qsa(".panel").forEach(function(x){x.classList.toggle("on",x.id===panelId)});if(panelId==="budgetsPanel"){renderBudgets();renderBudgetProjection();resetBudgetForm(false)}if(panelId==="duePanel"){renderAccountsPayable();renderDueProjection()}} function bindTabs(){qsa(".nav-tab").forEach(function(btn){btn.addEventListener("click",function(){openPanel(btn.getAttribute("data-panel"))})})}
+    function openPanel(panelId){
+      currentPanel=panelId;
+      qsa(".nav-tab").forEach(function(tab){
+        var active=tab.dataset.panel===panelId;
+        tab.classList.toggle("on",active);
+        if(active)tab.setAttribute("aria-current","page");else tab.removeAttribute("aria-current");
+      });
+      qsa(".panel").forEach(function(panel){panel.classList.toggle("on",panel.id===panelId)});
+      var more=byId("moreNav");
+      more.open=false;
+      byId("moreNavButton").classList.toggle("on",!!more.querySelector(".nav-tab.on"));
+      if(panelId==="budgetsPanel")resetBudgetForm(false);
+      loadVisiblePanel();
+    }
+    function bindTabs(){qsa(".nav-tab").forEach(function(btn){btn.addEventListener("click",function(){openPanel(btn.dataset.panel)})})}
     function bindStatementUploadUI(){var file=byId("statementPdf"),card=byId("statementCardId");if(file)file.addEventListener("change",function(){var selected=file.files&&file.files[0]?file.files[0]:null;console.log("[statements-ui] file changed",{name:selected?selected.name:"",size:selected?selected.size:0});statementPreviewData=null;clearStatementPreview(false);setStatementStatus(selected?"PDF seleccionado. Ahora gener? el preview.":"Seleccioná un PDF para continuar.","warn");updateStatementSaveState()});if(card)card.addEventListener("change",function(){console.log("[statements-ui] card changed",{cardId:card.value||""});statementPreviewData=null;clearStatementPreview(false);setStatementStatus(card.value?"Tarjeta seleccionada. Falta generar un preview válido.":"Seleccioná una tarjeta para continuar.","warn");updateStatementSaveState()})}
     function setStatementStatus(message,tone){var el=byId("statementStatus");if(!el)return;el.className="inline-status"+(tone?" "+tone:"");el.textContent=message||"Seleccioná una tarjeta y un PDF para empezar."}
     function setButtonState(id,options){var btn=byId(id);if(!btn)return;if(options&&typeof options.disabled==="boolean")btn.disabled=options.disabled;if(options&&options.text)btn.textContent=options.text}
     function hasValidStatementPreview(){var preview=statementPreviewData&&statementPreviewData.preview;return !!(preview&&(preview.dueDate||Number(preview.totalAmount||0)>0||((preview.projections||[]).length>0)))}
     function updateStatementSaveState(){setButtonState("statementSaveBtn",{disabled:!hasValidStatementPreview(),text:"Guardar resumen"})}
-    async function loadAll(){showLoading(true);try{await Promise.all([loadTransactions(),loadCards(),loadStatements(),loadInstallments(),loadReimbursements(),loadAccountsPayable(),loadBudgets(),loadBudgetSummary(),loadDashboard()]);render()}catch(error){console.warn("loadAll",error);toast(error.message||"Ocurrió un error")}finally{showLoading(false)}}
-    async function loadTransactions(){var data=await requestJson("/api/transactions");txs=(data||[]).map(function(x){return Object.assign({},x,{amount:parseFloat(x.amount)||0,dueDate:x.dueDate||""})})}
+    function setTransactions(data){
+      txs=(data||[]).map(function(item){return Object.assign({},item,{amount:Number(item.amount)||0,dueDate:item.dueDate||""})});
+    }
+    function setAssignees(people){
+      assignees=people||[];
+      var form=byId("fAssignee"),filterSelect=byId("transactionPersonFilter");
+      var current=form.value,selected=filterSelect.value;
+      form.length=1;filterSelect.length=2;
+      assignees.forEach(function(person){
+        form.add(new Option(person.displayName,person.userId));
+        filterSelect.add(new Option(person.displayName,person.userId));
+      });
+      setAssigneeField(current);
+      filterSelect.value=selected==="unassigned"||assignees.some(function(person){return person.userId===selected})?selected:"";
+    }
+    async function loadOverview(){
+      var sequence=++overviewSequence,month=activeYearMonth(),userId=currentUser&&currentUser.userId;
+      var data=await requestJson("/api/overview?yearMonth="+encodeURIComponent(month));
+      if(sequence!==overviewSequence||!currentUser||currentUser.userId!==userId||month!==activeYearMonth())return;
+      lastOverviewAt=Date.now();
+      setTransactions(data.transactions);
+      dashboardData=data.dashboard;
+      setAssignees(data.assignees);
+      setAccountsPayable(data.accountsPayable);
+      budgetSummary=data.budgetSummary;
+      renderBudgetSummary();renderBudgetProjection();renderStatementPayments();render();
+      loadChartLibrary();
+    }
+    function loadChartLibrary(){
+      if(typeof Chart!=="undefined"||chartRequest)return;
+      chartRequest=document.createElement("script");
+      chartRequest.src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js";
+      chartRequest.async=true;
+      chartRequest.onload=function(){if(currentUser){renderDonut(getMonthTxs());renderBar()}};
+      chartRequest.onerror=function(){chartRequest.remove();chartRequest=null};
+      document.head.appendChild(chartRequest);
+    }
+    function loadVisiblePanel(force){
+      var panel=currentPanel,userId=currentUser&&currentUser.userId,month=activeYearMonth();
+      var status=byId("panelLoadStatus");
+      var loaders={cardsPanel:[loadCards,loadDashboard],statementsPanel:[loadCards,loadStatements,loadDashboard],
+        installmentsPanel:[loadInstallments],reimbursementsPanel:[loadReimbursements],
+        duePanel:[loadAccountsPayable],budgetsPanel:[loadBudgets,loadBudgetSummary],settingsPanel:[loadSettingsPanelData]};
+      var tasks=loaders[panel];
+      status.hidden=true;
+      if(!userId||!tasks)return Promise.resolve();
+      var key=userId+":"+panel+":"+month,entry=panelLoads.get(key);
+      if(entry&&!entry.promise&&!force&&Date.now()-entry.loadedAt<15000)return Promise.resolve();
+      status.textContent="Cargando…";status.hidden=false;
+      if(!entry||!entry.promise){
+        entry={promise:null,loadedAt:0};
+        var pending=entry;
+        entry.promise=Promise.all(tasks.map(function(load){return load()})).then(function(){
+          pending.loadedAt=Date.now();
+        }).catch(function(error){
+          if(panelLoads.get(key)===pending)panelLoads.delete(key);
+          throw error;
+        }).finally(function(){pending.promise=null});
+        panelLoads.set(key,entry);
+      }
+      return entry.promise.then(function(){
+        if(currentPanel===panel&&activeYearMonth()===month&&currentUser&&currentUser.userId===userId)status.hidden=true;
+      }).catch(function(error){
+        if(currentPanel===panel&&activeYearMonth()===month&&currentUser&&currentUser.userId===userId){
+          status.textContent=error.message||"No se pudo cargar esta sección. Tocá Actualizar.";
+        }
+      });
+    }
+    async function loadTransactions(){setTransactions(await requestJson("/api/transactions"))}
     async function loadCards(){cards=await requestJson("/api/cards")||[];renderCards();fillCardSelects()}
     async function loadStatements(){statements=(await requestJson("/api/card-statements")||[]).map(function(s){return Object.assign({},s,{totalAmount:Number(s.totalAmount||0),minimumPayment:Number(s.minimumPayment||0),paidAmount:Number(s.paidAmount||0),status:s.status||"PENDING"})});renderStatements()}
-    async function loadDashboard(){dashboardData=await requestJson("/api/cards/dashboard?yearMonth="+encodeURIComponent(activeYearMonth()));renderStatementPayments();renderDuePayments();renderAccountsPayable();renderDueProjection();renderBudgetProjection();render()} async function loadInstallments(){installments=(await requestJson("/api/installments")||[]).map(function(x){var amt=Number(x.amount||0),biz=Number(x.businessAmount||0);return Object.assign({},x,{amount:amt,businessAmount:biz,personalAmount:Number(x.personalAmount||amt-biz||0),businessPercent:Number(x.businessPercent||0)})});await loadInstallmentForecast();fillInstallmentMonthSelect();renderInstallments()}
+    async function loadDashboard(){var month=activeYearMonth(),data=await requestJson("/api/cards/dashboard?yearMonth="+encodeURIComponent(month));if(month!==activeYearMonth()||!currentUser)return;dashboardData=data;renderStatementPayments();renderDuePayments();renderAccountsPayable();renderDueProjection();renderBudgetProjection();render()} async function loadInstallments(){installments=(await requestJson("/api/installments")||[]).map(function(x){var amt=Number(x.amount||0),biz=Number(x.businessAmount||0);return Object.assign({},x,{amount:amt,businessAmount:biz,personalAmount:Number(x.personalAmount||amt-biz||0),businessPercent:Number(x.businessPercent||0)})});await loadInstallmentForecast();fillInstallmentMonthSelect();renderInstallments()}
     async function loadInstallmentForecast(){var data=await requestJson("/api/installments/forecast");byId("ifThisMonth").textContent=money(data.thisMonth||0);byId("ifNextMonth").textContent=money(data.nextMonth||0);byId("ifThirdMonth").textContent=money(data.thirdMonth||0);byId("ifTotalPending").textContent=money(data.totalPending||0);byId("ifPendingSub").textContent="Negocio "+money(data.businessPending||0)+" ? Personal "+money(data.personalPending||0)}
     async function loadReimbursements(){reimbursements=(await requestJson("/api/reimbursements")||[]).map(function(x){return Object.assign({},x,{totalPaid:Number(x.totalPaid||0),businessAmount:Number(x.businessAmount||0),reimbursedAmount:Number(x.reimbursedAmount||0)})});renderReimbursements();fillPaymentSelect()}
-    async function loadAccountsPayable(){accountsPayable=(await requestJson("/api/accounts-payable")||[]).map(function(x){return Object.assign({},x,{amount:Number(x.amount||0),paidAmount:Number(x.paidAmount||0),status:x.status||"PENDING"})});renderDuePayments();renderAccountsPayable();renderDueProjection()}
-    async function loadBudgetSummary(){budgetSummary=await requestJson("/api/budgets/summary?monthYear="+encodeURIComponent(activeYearMonth()));renderBudgetSummary();renderBudgetProjection()} async function loadBudgets(){budgets=(await requestJson("/api/budgets?monthYear="+encodeURIComponent(activeYearMonth()))||[]).map(function(x){return Object.assign({},x,{monthlyLimit:Number(x.monthlyLimit||0)})});renderBudgets();resetBudgetForm(false)}
-    function refreshData(){toast("Actualizando...");loadAll()} function chMonth(d){curDate=new Date(curDate.getFullYear(),curDate.getMonth()+d,1);updateMLabel();render();loadBudgets().then(function(){return loadBudgetSummary()}).then(function(){return loadDashboard()}).catch(function(error){console.warn("month modules",error);toast(error.message||"No se pudieron cargar todos los datos del mes. Tocá Actualizar.")})} function updateMLabel(){var el=byId("mLbl");if(el)el.textContent=MNS[curDate.getMonth()]+" "+curDate.getFullYear()}
-    function getMonthTxs(){var y=curDate.getFullYear(),m=curDate.getMonth();return txs.filter(function(t){var d=new Date(t.date+"T00:00:00");return d.getFullYear()===y&&d.getMonth()===m})}
+    function setAccountsPayable(data){accountsPayable=(data||[]).map(function(x){return Object.assign({},x,{amount:Number(x.amount||0),paidAmount:Number(x.paidAmount||0),status:x.status||"PENDING"})});renderDuePayments();renderAccountsPayable();renderDueProjection()}
+    async function loadAccountsPayable(){setAccountsPayable(await requestJson("/api/accounts-payable"))}
+    async function loadBudgetSummary(){var month=activeYearMonth(),data=await requestJson("/api/budgets/summary?monthYear="+encodeURIComponent(month));if(month!==activeYearMonth()||!currentUser)return;budgetSummary=data;renderBudgetSummary();renderBudgetProjection()}
+    async function loadBudgets(){var month=activeYearMonth(),data=await requestJson("/api/budgets?monthYear="+encodeURIComponent(month));if(month!==activeYearMonth()||!currentUser)return;budgets=(data||[]).map(function(x){return Object.assign({},x,{monthlyLimit:Number(x.monthlyLimit||0)})});renderBudgets();resetBudgetForm(false)}
+    function refreshData(){toast("Actualizando...");panelLoads.clear();loadAll()}
+    function chMonth(d){selectReportMonth(new Date(curDate.getFullYear(),curDate.getMonth()+d,1))}
+    function goToHistoryMonth(value){
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))return;
+      var parts=value.split("-");
+      selectReportMonth(new Date(Number(parts[0]),Number(parts[1])-1,1));
+    }
+    function selectReportMonth(date){
+      curDate=date;updateMLabel();
+      if(currentPanel!=="summaryPanel")loadVisiblePanel();
+      showLoading(true);
+      var pending=loadOverview(),sequence=overviewSequence;
+      pending.catch(function(error){if(sequence===overviewSequence)toast(error.message||"No se pudo cargar el mes.")}).finally(function(){
+        if(sequence===overviewSequence)showLoading(false);
+      });
+    }
+    function updateMLabel(){var el=byId("mLbl");if(el)el.textContent=MNS[curDate.getMonth()]+" "+curDate.getFullYear();setVal("historyMonth",activeYearMonth())}
+    function getMonthTxs(){var month=activeYearMonth()+"-";return txs.filter(function(t){return t.date.startsWith(month)})}
     function getDueStatus(due){if(!due)return null;var todayDate=new Date();todayDate.setHours(0,0,0,0);var d=new Date(due+"T00:00:00"),diff=Math.ceil((d-todayDate)/86400000);if(diff<0)return{status:"overdue",label:"Vencido hace "+Math.abs(diff)+"d"};if(diff===0)return{status:"overdue",label:"Vence HOY"};if(diff<=5)return{status:"soon",label:"Vence en "+diff+"d"};return{status:"future",label:"Vence "+due.split("-")[2]+"/"+due.split("-")[1]}}
     function render(){safeRun("render-summary",function(){var mt=getMonthTxs(),incomeTxs=mt.filter(function(t){return t.type==="income"}),expenseTxs=mt.filter(function(t){return t.type==="expense"}),inc=incomeTxs.reduce(function(a,t){return a+t.amount},0),exp=expenseTxs.reduce(function(a,t){return a+t.amount},0),cardExp=dashboardData?Number(dashboardData.statementsRemainingForMonth||0):0,expTotal=exp+cardExp,bal=inc-expTotal;byId("kBal").textContent=(bal<0?"-":"")+"$"+fmt(Math.abs(bal));byId("kInc").textContent="$"+fmt(inc);byId("kExp").textContent="$"+fmt(expTotal);byId("kBalSub").textContent=bal>=0?"✓ Superávit":"⚠ Déficit";byId("kIncSub").textContent=incomeTxs.length+" movimientos";byId("kExpSub").textContent=expenseTxs.length+" movimientos"+(cardExp>0?" - Tarjetas "+money(cardExp):"");var chartTxs=mt.concat(cardExp>0?[{type:"expense",category:"Tarjetas",amount:cardExp,description:"Resúmenes de tarjetas"}]:[]);renderDueBanner();renderDonut(chartTxs);renderBar();renderList(mt);renderAccountsPayable();renderDuePayments();renderDueProjection();renderBudgetProjection()})}
     function chartColors(){var dark=document.documentElement.getAttribute("data-theme")==="dark";return{text:dark?"#9a978f":"#78756e",grid:dark?"#2b2926":"#e0ddd7",bg:dark?"#1d1c1a":"#ffffff",pal:["#016870","#3a6e1e","#8a3b0e","#005080","#612aa0","#b56000","#b08800","#a01e3c","#4da6ae","#68a83e","#be5e2e","#4480b8"]}}
@@ -397,11 +526,45 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function renderDonut(mt){var canvas=byId("cDonut");if(!canvas||typeof Chart==="undefined")return;var exps=mt.filter(function(t){return t.type==="expense"}),byCat={};exps.forEach(function(t){byCat[t.category]=(byCat[t.category]||0)+t.amount});var sorted=Object.entries(byCat).sort(function(a,b){return b[1]-a[1]}).slice(0,9),c=chartColors(),ctx=canvas.getContext("2d");if(chartD)chartD.destroy();if(!sorted.length){chartD=new Chart(ctx,{type:"doughnut",data:{labels:["Sin gastos"],datasets:[{data:[1],backgroundColor:[c.grid],borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{enabled:false}},cutout:"72%"}});return}chartD=new Chart(ctx,{type:"doughnut",data:{labels:sorted.map(function(x){return x[0]}),datasets:[{data:sorted.map(function(x){return x[1]}),backgroundColor:c.pal.slice(0,sorted.length),borderWidth:2,borderColor:c.bg}]},options:{responsive:true,maintainAspectRatio:false,cutout:"68%",plugins:{legend:{display:true,position:"right",labels:{color:c.text,font:{family:"Satoshi,sans-serif",size:11},boxWidth:9,padding:7,usePointStyle:true}},tooltip:{callbacks:{label:function(ctx){return" $"+fmt(ctx.raw)}}}}}})}
     function renderBar(){var canvas=byId("cBar");if(!canvas||typeof Chart==="undefined")return;var now=new Date(),months=[];for(var i=0;i<6;i++){var d=new Date(now.getFullYear(),now.getMonth()-5+i,1),mt=txs.filter(function(t){var td=new Date(t.date+"T00:00:00");return td.getFullYear()===d.getFullYear()&&td.getMonth()===d.getMonth()});var ym=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"),cardBar=(dashboardData&&ym===activeYearMonth())?Number(dashboardData.statementsRemainingForMonth||0):0;months.push({label:MNS_S[d.getMonth()],inc:mt.filter(function(t){return t.type==="income"}).reduce(function(a,t){return a+t.amount},0),exp:mt.filter(function(t){return t.type==="expense"}).reduce(function(a,t){return a+t.amount},0)+cardBar})}var c=chartColors(),ctx=canvas.getContext("2d");if(chartB)chartB.destroy();chartB=new Chart(ctx,{type:"bar",data:{labels:months.map(function(m){return m.label}),datasets:[{label:"Ingresos",data:months.map(function(m){return m.inc}),backgroundColor:"#3a6e1e",borderRadius:5,borderSkipped:false},{label:"Gastos",data:months.map(function(m){return m.exp}),backgroundColor:"#a01e3c",borderRadius:5,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:c.text,font:{family:"Satoshi,sans-serif",size:12},boxWidth:10,usePointStyle:true}},tooltip:{callbacks:{label:function(ctx){return" $"+fmt(ctx.raw)}}}},scales:{x:{grid:{color:c.grid},ticks:{color:c.text,font:{family:"Satoshi",size:12}}},y:{grid:{color:c.grid},ticks:{color:c.text,font:{family:"Satoshi",size:12},callback:function(v){return"$"+fmt(v)}}}}}})}
     function setFilter(f,el){filter=f;qsa(".ftab").forEach(function(b){b.classList.remove("on")});if(el)el.classList.add("on");renderList(getMonthTxs())}
-    function renderList(mt){var el=byId("txList");if(!el)return;var data=filter==="all"?mt:mt.filter(function(t){return t.type===filter});data=data.slice().sort(function(a,b){return new Date(b.date)-new Date(a.date)});if(!data.length){el.innerHTML="<div class='empty-card'><h3>Sin movimientos</h3><p>Tocá el botón + para agregar tu primer movimiento del mes</p></div>";return}el.innerHTML=data.map(function(t){var ico=ICONS[t.category]||(t.type==="income"?"💰":"📦"),ds=new Date(t.date+"T00:00:00").toLocaleDateString("es-AR",{day:"numeric",month:"short"});var payBtn=t.dueDate?"<button class='mini-btn primary' type='button' onclick='event.stopPropagation();payDueTransaction("+JSON.stringify(t.id)+")'>Registrar pago</button>":"";return"<div class='tx' onclick=\"openEditModal('"+esc(t.id)+"')\"><div class='tx-ico "+t.type+"'>"+ico+"</div><div class='tx-body'><div class='tx-desc'>"+esc(t.description||t.category)+"</div><div class='tx-meta'><span>"+esc(t.category)+"</span><span>"+ds+"</span>"+(t.dueDate?"<span class='due-badge soon'>Vence "+esc(t.dueDate)+"</span>":"")+"</div></div><div class='tx-right'><div class='tx-amt "+t.type+"'>"+(t.type==="income"?"+":"-")+"$"+fmt(t.amount)+"</div>"+payBtn+"<button class='mini-btn danger' type='button' onclick='event.stopPropagation();delTx(\""+esc(t.id)+"\")'>Borrar</button></div></div>"}).join("")}
+    function bindTransactionList(){
+      byId("txList").addEventListener("click",function(event){
+        var action=event.target.closest("[data-tx-action]");
+        if(!action)return;
+        var id=action.closest("[data-transaction-id]").dataset.transactionId;
+        if(action.dataset.txAction==="edit")openEditModal(id);
+        if(action.dataset.txAction==="pay")payDueTransaction(id);
+        if(action.dataset.txAction==="delete")delTx(id);
+      });
+    }
+    function renderList(monthTransactions){
+      var el=byId("txList"),personId=byId("transactionPersonFilter").value;
+      var data=monthTransactions.filter(function(t){
+        var matchesPerson=!personId||(personId==="unassigned"?!t.assignedUserId:t.assignedUserId===personId);
+        return matchesPerson&&(filter==="all"||t.type===filter);
+      }).sort(function(a,b){return b.date.localeCompare(a.date)});
+      if(!data.length){el.innerHTML="<div class='empty-card'><h3>Sin movimientos para este filtro</h3></div>";return}
+      el.innerHTML=data.map(function(t){
+        var icon=ICONS[t.category]||(t.type==="income"?"💰":"📦");
+        var date=new Date(t.date+"T00:00:00");
+        var dateLabel=Number.isNaN(date.getTime())?t.date:transactionDateFormat.format(date);
+        var person=assignees.find(function(item){return item.userId===t.assignedUserId});
+        var personLabel=person?person.displayName:(t.assignedUserId?"Persona inactiva":"");
+        return "<article class='tx' data-transaction-id='"+esc(t.id)+"'>"+
+          "<div class='tx-ico "+t.type+"'>"+esc(icon)+"</div>"+
+          "<button class='tx-body tx-open' data-tx-action='edit' type='button'>"+
+          "<span class='tx-desc'>"+esc(t.description||t.category)+"</span>"+
+          "<span class='tx-meta'><span>"+esc(t.category)+"</span><span>"+esc(dateLabel)+"</span>"+
+          (personLabel?"<span>"+esc(personLabel)+"</span>":"")+
+          (t.dueDate?"<span class='due-badge soon'>Vence "+esc(t.dueDate)+"</span>":"")+"</span></button>"+
+          "<div class='tx-right'><div class='tx-amt "+t.type+"'>"+(t.type==="income"?"+":"-")+"$"+fmt(t.amount)+"</div>"+
+          (t.dueDate?"<button class='mini-btn primary' data-tx-action='pay' type='button'>Registrar pago</button>":"")+
+          "<button class='mini-btn danger' data-tx-action='delete' type='button'>Borrar</button></div></article>";
+      }).join("");
+    }
     function setType(t){txType=t;var inc=byId("bInc"),exp=byId("bExp");if(inc)inc.className="type-btn"+(t==="income"?" on inc":"");if(exp)exp.className="type-btn"+(t==="expense"?" on exp":"");updateCats()}
     function updateCats(selected){var el=byId("fCat");if(!el)return;el.innerHTML=CATS[txType].map(function(c){return"<option value='"+esc(c)+"'>"+esc(c)+"</option>"}).join("");if(selected)el.value=selected}
-    function openNewModal(){editId=null;byId("mTitle").textContent="Nuevo movimiento";byId("editBadge").classList.remove("show");byId("bSubmit").textContent="Agregar movimiento";byId("bDelEdit").style.display="none";setVal("fAmt","");setVal("fDesc","");setVal("fDue","");setVal("fDate",today());setType("expense");byId("overlay").classList.add("open")}
-    function openEditModal(id){var tx=txs.find(function(t){return t.id===id});if(!tx)return;editId=id;byId("mTitle").textContent="Editar movimiento";byId("editBadge").classList.add("show");byId("bSubmit").textContent="Guardar cambios";byId("bDelEdit").style.display="block";setType(tx.type);setVal("fAmt",tx.amount);setVal("fDate",tx.date);setVal("fDesc",tx.description||"");setVal("fDue",tx.dueDate||"");updateCats(tx.category);byId("overlay").classList.add("open")}
+    function openNewModal(){editId=null;byId("mTitle").textContent="Nuevo movimiento";byId("editBadge").classList.remove("show");byId("bSubmit").textContent="Agregar movimiento";byId("bDelEdit").style.display="none";setVal("fAmt","");setVal("fDesc","");setVal("fDue","");setAssigneeField("");setVal("fDate",today());setType("expense");byId("overlay").classList.add("open")}
+    function openEditModal(id){var tx=txs.find(function(t){return t.id===id});if(!tx)return;editId=id;byId("mTitle").textContent="Editar movimiento";byId("editBadge").classList.add("show");byId("bSubmit").textContent="Guardar cambios";byId("bDelEdit").style.display="block";setType(tx.type);setVal("fAmt",tx.amount);setVal("fDate",tx.date);setVal("fDesc",tx.description||"");setVal("fDue",tx.dueDate||"");setAssigneeField(tx.assignedUserId||"");updateCats(tx.category);byId("overlay").classList.add("open")}
     function closeModal(){var ov=byId("overlay");if(ov)ov.classList.remove("open");editId=null}
     function handleOvClick(e){if(e.target===e.currentTarget)closeModal()}
     function handleFab(){try{if(currentPanel==="summaryPanel"){openNewModal();return}
@@ -413,7 +576,35 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       if(currentPanel==="budgetsPanel"){if(typeof resetBudgetForm==="function")resetBudgetForm(true);scrollIntoViewById("budgetFormTitle");focusById("budgetMonthlyLimit");toast("Cargá el presupuesto y guardá.");return}
       if(currentPanel==="settingsPanel"){scrollIntoViewById("settingsPanel");toast("Ajustes: editá y guardá abajo.");return}
       console.warn("[fab] panel no soportado",currentPanel);toast("No hay acción rápida en esta pantalla.")}catch(error){console.warn("[fab] error",error);toast("No se pudo abrir la acción rápida.")}}
-    async function submitTx(){var amt=parseFloat(byId("fAmt").value),date=byId("fDate").value,cat=byId("fCat").value,desc=byId("fDesc").value.trim(),due=byId("fDue").value,btn=byId("bSubmit");if(!amt||amt<=0){toast(" Ingresá un monto válido");return}if(!date){toast(" Seleccioná una fecha");return}btn.disabled=true;btn.textContent="Guardando...";try{if(editId){var updated=await requestJson("/api/transactions",{method:"PATCH",body:JSON.stringify({id:editId,type:txType,amount:amt,date:date,category:cat,description:desc,dueDate:due})});var idx=txs.findIndex(function(t){return t.id===editId});if(idx>=0)txs[idx]=Object.assign({},txs[idx],updated,{amount:parseFloat(updated.amount||amt)||amt});toast("Actualizado")}else{var created=await requestJson("/api/transactions",{method:"POST",body:JSON.stringify({type:txType,amount:amt,date:date,category:cat,description:desc,dueDate:due})});txs.unshift(Object.assign({},created,{amount:parseFloat(created.amount||amt)||amt}));toast(txType==="income"?"Ingreso agregado":"Gasto agregado")}closeModal();render()}catch(error){console.warn("submitTx",error);toast(error.message||"Ocurrió un error")}finally{btn.disabled=false;btn.textContent=editId?"Guardar cambios":"Agregar movimiento"}}
+    function setAssigneeField(id){
+      var select=byId("fAssignee");
+      Array.from(select.options).filter(function(option){return option.dataset.inactive}).forEach(function(option){option.remove()});
+      if(id&&!assignees.some(function(person){return person.userId===id})){
+        var option=new Option("Persona inactiva",id);option.dataset.inactive="true";select.add(option);
+      }
+      select.value=id;
+    }
+    async function submitTx(){
+      var amount=Number(byId("fAmt").value),date=byId("fDate").value,btn=byId("bSubmit");
+      if(!Number.isFinite(amount)||amount<=0){toast("Ingresá un monto válido");return}
+      if(!date){toast("Seleccioná una fecha");return}
+      var previous=txs.find(function(t){return t.id===editId});
+      var assignedUserId=byId("fAssignee").value;
+      var payload={type:txType,amount:amount,date:date,category:byId("fCat").value,
+        description:byId("fDesc").value.trim(),dueDate:byId("fDue").value};
+      if(assignedUserId!==(previous&&previous.assignedUserId||""))payload.assignedUserId=assignedUserId;
+      if(editId)payload.id=editId;
+      btn.disabled=true;btn.textContent="Guardando...";
+      try{
+        var movement=await requestJson("/api/transactions",{method:editId?"PATCH":"POST",body:JSON.stringify(payload)});
+        var index=txs.findIndex(function(t){return t.id===movement.id});
+        if(index>=0)txs[index]=movement;else txs.unshift(movement);
+        toast(editId?"Actualizado":txType==="income"?"Ingreso agregado":"Gasto agregado");
+        closeModal();render();
+        loadBudgetSummary().catch(function(error){console.warn("Presupuesto",error)});
+      }catch(error){toast(error.message||"Ocurrió un error")}
+      finally{btn.disabled=false;btn.textContent=editId?"Guardar cambios":"Agregar movimiento"}
+    }
     async function payDueTransaction(id){var tx=txs.find(function(t){return t.id===id});if(!tx)return;if(!confirm("Registrar pago de "+(tx.description||tx.category)+" y quitarlo de vencimientos?"))return;try{var updated=await requestJson("/api/transactions",{method:"PATCH",body:JSON.stringify({id:id,date:today(),dueDate:""})});var idx=txs.findIndex(function(t){return t.id===id});if(idx>=0)txs[idx]=Object.assign({},txs[idx],updated,{amount:parseFloat(updated.amount||tx.amount)||tx.amount,dueDate:""});toast("Pago registrado");render()}catch(error){console.warn("payDueTransaction",error);toast("No se pudo registrar el pago. "+error.message)}}    function deleteFromEdit(){if(!editId)return;if(!confirm("?Eliminar este movimiento?"))return;delTx(editId);closeModal()} async function delTx(id){try{await requestJson("/api/transactions/"+encodeURIComponent(id),{method:"DELETE"});txs=txs.filter(function(t){return t.id!==id});render();toast("Movimiento eliminado")}catch(error){console.warn("delTx",error);toast(error.message||"Ocurrió un error")}}
     function fillCardSelects(){var base="<option value=''>Seleccionar</option>",opts=cards.map(function(card){return"<option value='"+esc(card.cardId)+"'>"+esc((card.issuer||"Tarjeta")+" ? "+(card.bank||"")+" ? "+(card.last4||"----"))+"</option>"}).join("");["statementCardId","manualStatementCardId","installmentCardId","reimbursementCardId"].forEach(function(id){var el=byId(id);if(el)el.innerHTML=base+opts});var filter=byId("installmentCardFilter");if(filter)filter.innerHTML="<option value=''>Todas</option>"+opts;var cat=byId("budgetCategory");if(cat)cat.innerHTML=CATS.expense.map(function(c){return"<option value='"+esc(c)+"'>"+esc(c)+"</option>"}).join("")}
     function fillPaymentSelect(){var el=byId("reimbursementPaymentId");if(!el)return;el.innerHTML="<option value=''>Seleccionar</option>"+reimbursements.map(function(r){return"<option value='"+esc(r.reimbursementId)+"'>"+esc((r.concept||"Reintegro")+" ? "+money(r.businessAmount||0))+"</option>"}).join("")}
@@ -515,7 +706,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function disableDeviceUnlock(){if(!currentUser)return;clearInactivityTimer();clearDeviceUnlockRecord(currentUser.userId);refreshQuickUnlockState(currentUser);toast("Desbloqueo rápido desactivado en este dispositivo")}
     function applyBranding(branding){appBranding={appName:branding&&branding.appName?String(branding.appName):"FinanzasHogar",logoUrl:branding&&branding.logoUrl?String(branding.logoUrl):""};document.title=appBranding.appName;var titleEls=["appTitleText","authAppTitle"],imageEls=["appLogoImage","authLogoImage"],markEls=["appLogoMark","authLogoMark"];titleEls.forEach(function(id){var el=byId(id);if(el)el.textContent=appBranding.appName});imageEls.forEach(function(id){var el=byId(id);if(!el)return;if(appBranding.logoUrl){el.src=appBranding.logoUrl;el.hidden=false}else{el.hidden=true;el.removeAttribute("src")}});markEls.forEach(function(id){var el=byId(id);if(el)el.hidden=!!appBranding.logoUrl});setVal("settingsAppName",appBranding.appName);setVal("settingsLogoUrl",appBranding.logoUrl);updatePwaBranding()}
     function applyAuthSession(session){authState={authenticated:!!(session&&session.authenticated),needsBootstrap:!!(session&&session.needsBootstrap)};currentUser=session&&session.user?session.user:null;applyBranding(session&&session.branding?session.branding:{});refreshQuickUnlockState(currentUser);var appShell=byId("appShell"),fab=byId("globalFab"),overlay=byId("authOverlay"),loginBox=byId("loginBox"),bootstrapBox=byId("bootstrapBox"),quickUnlockBox=byId("quickUnlockBox"),userChip=byId("currentUserChip"),logoutBtn=byId("logoutBtn"),showApp=authState.authenticated&&!quickUnlockState.pending,showOverlay=!showApp;if(appShell)appShell.hidden=!showApp;if(fab)fab.hidden=!showApp;if(overlay)overlay.classList.toggle("hidden",!showOverlay);if(loginBox)loginBox.hidden=authState.needsBootstrap||quickUnlockState.pending||authState.authenticated;if(bootstrapBox)bootstrapBox.hidden=!authState.needsBootstrap;if(quickUnlockBox)quickUnlockBox.hidden=!quickUnlockState.pending;if(userChip)userChip.hidden=!authState.authenticated;if(logoutBtn)logoutBtn.hidden=!authState.authenticated;if(byId("currentUserName"))byId("currentUserName").textContent=currentUser?currentUser.displayName||currentUser.username:"-";if(byId("currentUserRole"))byId("currentUserRole").textContent=currentUser&&currentUser.role==="superadmin"?"superadmin":"usuario";updateQuickUnlockUi();if(!authState.authenticated){setAuthStatus(authState.needsBootstrap?"Definí las claves iniciales para crear a Leandro y Johana.":"Ingresá con tu usuario para abrir la app.","warn")}else if(quickUnlockState.pending){var authSubtitle=byId("authSubtitle");if(authSubtitle)authSubtitle.textContent="Desbloquea este dispositivo para continuar";}else{var authSubtitleReady=byId("authSubtitle");if(authSubtitleReady)authSubtitleReady.textContent="Ingresá para continuar"}}
-    function handleAuthRequired(message){authState.authenticated=false;currentUser=null;applyAuthSession({authenticated:false,needsBootstrap:false,branding:appBranding});setAuthStatus(message||"Necesitás iniciar sesión.","error");showLoading(false)}
+    function handleAuthRequired(message){overviewSequence++;panelLoads.clear();currentPanel="summaryPanel";authState.authenticated=false;currentUser=null;applyAuthSession({authenticated:false,needsBootstrap:false,branding:appBranding});setAuthStatus(message||"Necesitás iniciar sesión.","error");showLoading(false)}
     async function loadUsers(){if(!currentUser||currentUser.role!=="superadmin")return;users=await requestJson("/api/users")||[];renderUsers()}
     async function loadSettingsPanelData(){if(!currentUser)return;var payload=await requestJson("/api/settings");applyBranding(payload&&payload.branding?payload.branding:appBranding);updateQuickUnlockUi();if(currentUser.role==="superadmin")await loadUsers()}
     function renderUsers(){var el=byId("usersList");if(!el)return;if(!users.length){el.innerHTML="<div class='empty-card'><h3>Sin usuarios</h3><p>Creá el primero desde este panel.</p></div>";return}el.innerHTML=users.map(function(user){return"<div class='list-row'><div class='list-main'><div class='list-title'>"+esc(user.displayName||user.username)+"</div><div class='list-meta'><span>@"+esc(user.username)+"</span><span>"+esc(user.role||"user")+"</span><span>"+(user.active?"Activo":"Inactivo")+"</span></div></div><div class='list-side'><button class='mini-btn' type='button' onclick='editSettingsUser("+JSON.stringify(user.userId)+")'>Editar</button></div></div>"}).join("")}
@@ -525,12 +716,24 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     async function saveBrandingSettings(){if(!currentUser||currentUser.role!=="superadmin"){toast("Solo un superadmin puede cambiar el logo");return}var appName=byId("settingsAppName").value.trim(),logoUrl=byId("settingsLogoUrl").value.trim(),statusBox=byId("settingsStatus");if(logoUrl&&logoUrl.length>45000){if(statusBox){statusBox.className="inline-status error";statusBox.textContent="El logo es demasiado grande para guardarlo en Google Sheets. Probá con una imagen más chica."}toast("El logo es demasiado grande para guardarlo");return}try{var payload=await requestJson("/api/settings/branding",{method:"PATCH",body:JSON.stringify({appName:appName,logoUrl:logoUrl})});applyBranding(payload&&payload.branding?payload.branding:{appName:appName,logoUrl:logoUrl});if(statusBox){statusBox.className="inline-status ok";statusBox.textContent="Branding guardado correctamente."}toast("Branding guardado")}catch(error){console.warn("saveBrandingSettings",error);if(statusBox){statusBox.className="inline-status error";statusBox.textContent="No se pudo guardar el branding. "+error.message}toast("No se pudo guardar el branding. "+error.message)}}
     function resizeLogoFile(file){return new Promise(function(resolve,reject){try{var reader=new FileReader();reader.onerror=function(){reject(new Error("No se pudo leer el archivo del logo."))};reader.onload=function(){var image=new Image();image.onerror=function(){reject(new Error("No se pudo procesar la imagen del logo."))};image.onload=function(){try{var maxSize=160,scale=Math.min(1,maxSize/Math.max(image.width||1,image.height||1)),width=Math.max(1,Math.round(image.width*scale)),height=Math.max(1,Math.round(image.height*scale)),canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");canvas.width=width;canvas.height=height;if(!ctx){resolve(String(reader.result||""));return}ctx.clearRect(0,0,width,height);ctx.drawImage(image,0,0,width,height);resolve(canvas.toDataURL("image/png"))}catch(innerError){reject(innerError)}};image.src=String(reader.result||"")};reader.readAsDataURL(file)}catch(error){reject(error)}})}
     async function handleLogoFileSelection(event){var input=event&&event.target?event.target:byId("settingsLogoFile"),statusBox=byId("settingsStatus");if(!input||!input.files||!input.files[0])return;try{if(statusBox){statusBox.className="inline-status warn";statusBox.textContent="Preparando logo para guardar..."}var optimized=await resizeLogoFile(input.files[0]);setVal("settingsLogoUrl",optimized);applyBranding({appName:byId("settingsAppName").value||appBranding.appName,logoUrl:optimized});if(statusBox){statusBox.className="inline-status ok";statusBox.textContent="Logo listo para guardar."}}catch(error){console.warn("handleLogoFileSelection",error);if(statusBox){statusBox.className="inline-status error";statusBox.textContent="No se pudo preparar el logo. "+(error&&error.message?error.message:"Intentá con otra imagen.")}toast(error&&error.message?error.message:"No se pudo preparar el logo")}}
-    async function submitLogin(){var username=byId("loginUsername").value.trim(),password=byId("loginPassword").value;if(!username||!password){setAuthStatus("Ingresá usuario y password.","error");return}setButtonState("loginBtn",{disabled:true,text:"Entrando..."});try{var session=await _baseRequestJson("/api/auth/login",{method:"POST",credentials:"same-origin",body:JSON.stringify({username:username,password:password})});applyAuthSession(Object.assign({authenticated:true},session));setVal("loginPassword","");await loadAll()}catch(error){console.warn("submitLogin",error);setAuthStatus("No se pudo iniciar sesión. "+error.message,"error")}finally{setButtonState("loginBtn",{disabled:false,text:"Entrar"})}}
-    async function submitBootstrap(){var leandroPassword=byId("bootstrapLeandroPassword").value,johanaPassword=byId("bootstrapJohanaPassword").value;if(!leandroPassword||!johanaPassword){setAuthStatus("Definí ambas claves iniciales.","error");return}setButtonState("bootstrapBtn",{disabled:true,text:"Creando usuarios..."});try{var payload=await _baseRequestJson("/api/auth/bootstrap",{method:"POST",credentials:"same-origin",body:JSON.stringify({leandroPassword:leandroPassword,johanaPassword:johanaPassword,leandroDisplayName:"Leandro",johanaDisplayName:"Johana"})});applyAuthSession({authenticated:true,needsBootstrap:false,user:payload.user,branding:payload.branding});setVal("bootstrapLeandroPassword","");setVal("bootstrapJohanaPassword","");await loadAll()}catch(error){console.warn("submitBootstrap",error);setAuthStatus("No se pudo hacer el bootstrap. "+error.message,"error")}finally{setButtonState("bootstrapBtn",{disabled:false,text:"Crear usuarios iniciales"})}}
+    async function submitLogin(){var username=byId("loginUsername").value.trim(),password=byId("loginPassword").value;if(!username||!password){setAuthStatus("Ingresá usuario y password.","error");return}setButtonState("loginBtn",{disabled:true,text:"Entrando..."});try{var session=await _baseRequestJson("/api/auth/login",{method:"POST",credentials:"same-origin",body:JSON.stringify({username:username,password:password})});setVal("loginPassword","");await loadAll(Object.assign({authenticated:true},session))}catch(error){console.warn("submitLogin",error);setAuthStatus("No se pudo iniciar sesión. "+error.message,"error")}finally{setButtonState("loginBtn",{disabled:false,text:"Entrar"})}}
+    async function submitBootstrap(){var leandroPassword=byId("bootstrapLeandroPassword").value,johanaPassword=byId("bootstrapJohanaPassword").value;if(!leandroPassword||!johanaPassword){setAuthStatus("Definí ambas claves iniciales.","error");return}setButtonState("bootstrapBtn",{disabled:true,text:"Creando usuarios..."});try{var payload=await _baseRequestJson("/api/auth/bootstrap",{method:"POST",credentials:"same-origin",body:JSON.stringify({leandroPassword:leandroPassword,johanaPassword:johanaPassword,leandroDisplayName:"Leandro",johanaDisplayName:"Johana"})});setVal("bootstrapLeandroPassword","");setVal("bootstrapJohanaPassword","");await loadAll({authenticated:true,needsBootstrap:false,user:payload.user,branding:payload.branding})}catch(error){console.warn("submitBootstrap",error);setAuthStatus("No se pudo hacer el bootstrap. "+error.message,"error")}finally{setButtonState("bootstrapBtn",{disabled:false,text:"Crear usuarios iniciales"})}}
     async function logoutSession(){try{if(currentUser)sessionStorage.removeItem(deviceUnlockSessionKey(currentUser.userId));await _baseRequestJson("/api/auth/logout",{method:"POST",credentials:"same-origin"})}catch(error){console.warn("logoutSession",error)}quickUnlockState.pending=false;handleAuthRequired("Sesión cerrada.");resetSettingsUserForm()}
-    var _originalOpenPanel=openPanel;
-    openPanel=function(panelId){_originalOpenPanel(panelId);if(panelId==="settingsPanel"){loadSettingsPanelData().catch(function(error){console.warn("loadSettingsPanelData",error);toast("No se pudo cargar ajustes. "+error.message)})}};
-    loadAll=async function(){bindAuthUi();showLoading(true);try{var session=await _baseRequestJson("/api/auth/session",{credentials:"same-origin"});refreshQuickUnlockState(session&&session.user?session.user:null);if(session&&session.authenticated&&quickUnlockState.enabled&&!isDeviceUnlockSatisfied(session.user.userId))quickUnlockState.pending=true;applyAuthSession(session);if(!session.authenticated||quickUnlockState.pending){showLoading(false);return}await loadTransactions();await Promise.all([loadCards(),loadStatements(),loadInstallments(),loadReimbursements(),loadAccountsPayable(),loadBudgets()]);await loadBudgetSummary();await loadDashboard();render()}catch(error){console.warn("loadAll",error);toast(error.message||"Ocurrió un error")}finally{showLoading(false)}}
+
+
+    async function loadAll(session){
+      bindAuthUi();showLoading(true);
+      try{
+        session=session||await _baseRequestJson("/api/auth/session",{credentials:"same-origin"});
+        var previousUserId=currentUser&&currentUser.userId;
+        applyAuthSession(session);
+        if(!session.authenticated||quickUnlockState.pending)return;
+        if(previousUserId!==currentUser.userId)openPanel("summaryPanel");
+        await loadOverview();
+      }catch(error){console.warn("Inicio",error);toast(error.message||"No se pudo cargar el resumen.")}
+      finally{showLoading(false)}
+      if(currentUser&&!quickUnlockState.pending&&currentPanel!=="summaryPanel")await loadVisiblePanel(true);
+    }
   </script>
 </body>
 </html>

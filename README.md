@@ -11,6 +11,26 @@ Migracion de una app de finanzas personales desde Google Apps Script a Cloudflar
 - Deploy automatico con GitHub Actions en cada push a `main`
 - Modulo adicional para tarjetas, resumenes, cuotas y reintegros del negocio
 
+## Inicio, historial y asignaciones
+
+`GET /api/overview?yearMonth=AAAA-MM` requiere la sesión de la app. Devuelve los movimientos, las métricas de tarjetas, los vencimientos, el resumen de presupuestos y las personas activas. El Worker obtiene las hojas que necesita en una lectura agrupada de Google Sheets. Las otras secciones cargan sus datos al abrirse.
+
+Los movimientos se pueden filtrar por mes, tipo y persona. Los gastos e ingresos antiguos aparecen como **Sin asignar** hasta que se editen. Al guardar la primera asignación, la app agrega la columna opcional `assignedUserId` al final de los encabezados de `Transacciones`. Esta migración aditiva conserva los encabezados y filas existentes. Los endpoints de alta y edición aceptan `assignedUserId`. Para quitar una asignación, enviá una cadena vacía.
+
+## Conectar un agente privado por MCP
+
+La ruta HTTPS `/mcp` usa Streamable HTTP sin estado. Está deshabilitada hasta que el Worker tenga el secret `DOT_API_TOKEN`. Configurá una clave aleatoria de uso exclusivo con `npx wrangler secret put DOT_API_TOKEN` y guardala en el gestor de secretos del cliente. El cliente debe poder enviar `Authorization: Bearer <clave>`. Para un cliente privado de Codex, se puede usar una entrada como esta, con el dominio real del Worker:
+
+```toml
+[mcp_servers.finanzas_hogas]
+url = "https://<dominio-del-worker>/mcp"
+bearer_token_env_var = "FINANZAS_HOGAS_MCP_TOKEN"
+```
+
+El agente puede listar personas activas, consultar movimientos por mes, registrar ingresos o gastos y asignar un movimiento existente. Cada alta exige una `solicitudId` estable que el cliente reutiliza al reintentar. El Worker escribe el marcador de la solicitud y el movimiento en una operación atómica en Sheets, para que una respuesta perdida no genere un duplicado. Un mismo ID con datos distintos devuelve un error.
+
+Esta configuración es para clientes privados con soporte de token Bearer. Un cliente que solo admita OAuth requiere configurar un proveedor de OAuth. La clave no se comparte en el repositorio, la planilla ni los mensajes al agente.
+
 ## Estructura
 
 ```text

@@ -1,0 +1,99 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import { getAppUserById, listActiveAssignees } from "./finance-modules";
+import { createAgentTransaction, listTransactions, updateTransaction } from "./sheets";
+import { type Env } from "./types";
+
+function result(data: Record<string, unknown>) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
+    structuredContent: data
+  };
+}
+
+async function validateAssignee(env: Env, id: string): Promise<void> {
+  if (id && !(await getAppUserById(env, id))?.active) {
+    throw new Error("La persona asignada no está activa. Consultá listar_personas.");
+  }
+}
+
+export async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
+  const server = new McpServer({ name: "finanzas-hogas", version: "1.0.0" });
+
+  server.registerTool("listar_personas", {
+    description: "Lista las personas activas y sus IDs para asignar movimientos del hogar.",
+    annotations: { readOnlyHint: true }
+  }, async () => result({ personas: await listActiveAssignees(env) }));
+
+  server.registerTool("consultar_movimientos", {
+    description: "Consulta ingresos y gastos en pesos de un mes, con filtros y paginación.",
+    inputSchema: {
+      mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("Mes en formato AAAA-MM."),
+      tipo: z.enum(["income", "expense"]).optional(),
+      personaId: z.string().trim().max(128).optional().describe("ID de listar_personas. Usá cadena vacía para filtrar sin asignar."),
+      pagina: z.number().int().min(1).max(1000).default(1),
+      limite: z.number().int().min(1).max(100).default(25)
+    },
+    annotations: { readOnlyHint: true }
+  }, async ({ mes, tipo, personaId, pagina, limite }) => {
+    const transactions = (await listTransactions(env))
+      .filter((item) => item.date.startsWith(`${mes}-`) && (!tipo || item.type === tipo) &&
+        (personaId === undefined || item.assignedUserId === personaId))
+      .sort((left, right) => right.date.localeCompare(left.date) || right.createdAt.localeCompare(left.createdAt));
+    const start = (pagina - 1) * limite;
+    const movimientos = transactions.slice(start, start + limite).map((item) => ({
+      id: item.id, tipo: item.type, monto: item.amount, categoria: item.category,
+      descripcion: item.description, fecha: item.date, vencimiento: item.dueDate, personaId: item.assignedUserId
+    }));
+
+    return result({ mes, cantidad: transactions.length, pagina, hayMas: start + limite < transactions.length, movimientos });
+  });
+
+  server.registerTool("registrar_movimiento", {
+    description: "Registra un ingreso o gasto en pesos. Confirmá monto, fecha y persona con el usuario cuando falte información. Usá un ID nuevo para cada movimiento y reutilizalo si reintentás la misma operación.",
+    inputSchema: {
+      solicitudId: z.string().trim().min(8).max(128).describe("Identificador estable del movimiento solicitado. Nunca regenerarlo en un reintento."),
+      tipo: z.enum(["income", "expense"]),
+      monto: z.number().finite().positive(),
+      categoria: z.string().trim().min(1).max(100),
+      descripcion: z.string().trim().max(500).default(""),
+      fecha: z.iso.date(),
+      vencimiento: z.iso.date().optional(),
+      personaId: z.string().trim().min(1).max(128).optional()
+    },
+    annotations: { destructiveHint: false, idempotentHint: true }
+  }, async ({ solicitudId, tipo, monto, categoria, descripcion, fecha, vencimiento, personaId }) => {
+    await validateAssignee(env, personaId ?? "");
+    const movement = await createAgentTransaction(env, {
+      type: tipo, amount: monto, category: categoria, description: descripcion,
+      date: fecha, dueDate: vencimiento ?? "", assignedUserId: personaId
+    }, solicitudId);
+    return result({ id: movement.id, tipo: movement.type, monto: movement.amount, fecha: movement.date, personaId: movement.assignedUserId });
+  });
+
+  server.registerTool("asignar_movimiento", {
+    description: "Asigna un movimiento existente a una persona. Usá el ID devuelto por consultar_movimientos.",
+    inputSchema: {
+      movimientoId: z.string().trim().min(1).max(128),
+      personaId: z.string().trim().max(128).describe("ID de listar_personas. Cadena vacía quita la asignación.")
+    },
+    annotations: { destructiveHint: false, idempotentHint: true }
+  }, async ({ movimientoId, personaId }) => {
+    await validateAssignee(env, personaId);
+    const movement = await updateTransaction(env, { id: movimientoId, assignedUserId: personaId });
+    if (!movement) throw new Error("No encontré ese movimiento.");
+    return result({ id: movement.id, personaId: movement.assignedUserId });
+  });
+
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true
+  });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    await server.close();
+  }
+}
