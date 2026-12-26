@@ -27,6 +27,8 @@ import {
   INSTALLMENT_DETAIL_SHEET_NAME,
   INSTALLMENT_PROJECTION_HEADERS,
   INSTALLMENT_PROJECTION_SHEET_NAME,
+  PERSONAL_GOAL_HEADERS,
+  PERSONAL_GOAL_SHEET_NAME,
   type AppErrorStep,
   type AccountPayableRecord,
   type BudgetRecord,
@@ -52,6 +54,9 @@ import {
   type ModuleSheetSetupStatus,
   type OwnerType,
   type PayableStatus,
+  type PersonalGoalInput,
+  type PersonalGoalRecord,
+  type PersonalGoalUpdate,
   type ParsedCardStatementPreview,
   type ReimbursementStatus,
   type SessionUser,
@@ -107,6 +112,7 @@ const MODULE_SHEETS: ModuleSheetConfig[] = [
   { sheetName: BUSINESS_REIMBURSEMENT_SHEET_NAME, headers: BUSINESS_REIMBURSEMENT_HEADERS },
   { sheetName: ACCOUNTS_PAYABLE_SHEET_NAME, headers: ACCOUNTS_PAYABLE_HEADERS },
   { sheetName: BUDGET_SHEET_NAME, headers: BUDGET_HEADERS },
+  { sheetName: PERSONAL_GOAL_SHEET_NAME, headers: PERSONAL_GOAL_HEADERS },
   { sheetName: APP_USER_SHEET_NAME, headers: APP_USER_HEADERS },
   { sheetName: APP_SETTINGS_SHEET_NAME, headers: APP_SETTINGS_HEADERS }
 ];
@@ -147,6 +153,7 @@ export async function createCard(env: Env, input: Record<string, unknown>): Prom
     last4: stringValue(input.last4).slice(-4),
     closeDay: boundedDay(input.closeDay),
     dueDay: boundedDay(input.dueDay),
+    creditLimit: numberValue(input.creditLimit),
     active: booleanValue(input.active, true),
     createdAt: new Date().toISOString()
   };
@@ -174,6 +181,7 @@ export async function updateCard(env: Env, input: Record<string, unknown>): Prom
     last4: "last4" in input ? stringValue(input.last4).slice(-4) : current.last4,
     closeDay: "closeDay" in input ? boundedDay(input.closeDay) : current.closeDay,
     dueDay: "dueDay" in input ? boundedDay(input.dueDay) : current.dueDay,
+    creditLimit: "creditLimit" in input ? numberValue(input.creditLimit) : current.creditLimit,
     active: "active" in input ? booleanValue(input.active, current.active) : current.active
   };
 
@@ -1457,6 +1465,115 @@ export async function duplicateBudgetsFromMonth(
   return { sourceMonthYear: input.sourceMonthYear, targetMonthYear: input.targetMonthYear, created, skipped };
 }
 
+export async function listPersonalGoals(env: Env, ownerId: string): Promise<PersonalGoalRecord[]> {
+  const snapshot = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
+  return snapshot.rows
+    .map((row) => rowToPersonalGoal(snapshot.headers, row))
+    .filter((goal) => goal.ownerId === ownerId && goal.id && goal.targetAmount > 0)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+}
+
+export async function createPersonalGoal(
+  env: Env,
+  ownerId: string,
+  id: string,
+  input: PersonalGoalInput
+): Promise<{ goal: PersonalGoalRecord; created: boolean }> {
+  const snapshot = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
+  const existing = findPersonalGoal(snapshot, ownerId, id);
+  if (existing) return replayPersonalGoal(existing.goal, input);
+
+  const now = new Date().toISOString();
+  const goal = { ...input, id, ownerId, createdAt: now, updatedAt: now };
+  const sheetId = await getSheetIdByName(env, PERSONAL_GOAL_SHEET_NAME);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`personal-goal:${ownerId}:${id}`));
+  const metadataId = (new DataView(digest).getUint32(0) & 0x7fffffff) || 1;
+
+  try {
+    // The unique marker and row are written together, including when Sheets retries the request.
+    await sheetsRequest(env, ":batchUpdate", "sheet-write", {
+      method: "POST",
+      body: JSON.stringify({
+        requests: [
+          {
+            createDeveloperMetadata: {
+              developerMetadata: {
+                metadataId,
+                metadataKey: "finanzas_hogar_personal_goal",
+                metadataValue: id,
+                location: { spreadsheet: true },
+                visibility: "PROJECT"
+              }
+            }
+          },
+          {
+            appendCells: {
+              sheetId,
+              fields: "userEnteredValue",
+              rows: [{
+                values: buildRowValues(snapshot.headers, goal).map((value) => ({
+                  userEnteredValue: { stringValue: value }
+                }))
+              }]
+            }
+          }
+        ]
+      })
+    });
+  } catch (error) {
+    invalidateSheetCaches(env, PERSONAL_GOAL_SHEET_NAME);
+    const latest = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
+    const prior = findPersonalGoal(latest, ownerId, id);
+    if (prior) return replayPersonalGoal(prior.goal, input);
+    throw error;
+  }
+
+  invalidateSheetCaches(env, PERSONAL_GOAL_SHEET_NAME);
+  return { goal, created: true };
+}
+
+function replayPersonalGoal(goal: PersonalGoalRecord, input: PersonalGoalInput) {
+  if (goal.name !== input.name || goal.currency !== input.currency || goal.targetAmount !== input.targetAmount ||
+      goal.savedAmount !== input.savedAmount || goal.targetDate !== input.targetDate) {
+    throw new AppError("validate", "El objetivo ya existe con otros valores. Actualizá la lista para editarlo.", undefined, 409);
+  }
+  return { goal, created: false };
+}
+
+export async function updatePersonalGoal(
+  env: Env,
+  ownerId: string,
+  id: string,
+  patch: PersonalGoalUpdate
+): Promise<PersonalGoalRecord | null> {
+  const snapshot = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
+  const match = findPersonalGoal(snapshot, ownerId, id);
+  if (!match) return null;
+
+  const changes = { ...patch, updatedAt: new Date().toISOString() };
+  const data = Object.entries(changes).map(([header, value]) => {
+    const column = columnNumberToLetter(snapshot.headers.indexOf(header) + 1);
+    return {
+      range: `${PERSONAL_GOAL_SHEET_NAME}!${column}${match.index + 2}`,
+      values: [[stringifyCellValue(value)]]
+    };
+  });
+
+  await sheetsRequest(env, "/values:batchUpdate", "sheet-write", {
+    method: "POST",
+    body: JSON.stringify({ valueInputOption: "RAW", data })
+  });
+  invalidateSheetCaches(env, PERSONAL_GOAL_SHEET_NAME);
+  return { ...match.goal, ...changes };
+}
+
+function findPersonalGoal(snapshot: SheetSnapshot, ownerId: string, id: string) {
+  const ownerColumn = snapshot.headers.indexOf("ownerId");
+  const idColumn = snapshot.headers.indexOf("id");
+  const index = snapshot.rows.findIndex((row) => normalizeCell(row[ownerColumn]) === ownerId && normalizeCell(row[idColumn]) === id);
+  return index < 0 ? null : { index, goal: rowToPersonalGoal(snapshot.headers, snapshot.rows[index]) };
+}
+
 export async function listAppUsers(env: Env): Promise<AppUserRecord[]> {
   const snapshot = await readModuleSheet(env, APP_USER_SHEET_NAME, APP_USER_HEADERS);
   return snapshot.rows
@@ -1949,8 +2066,15 @@ async function ensureModuleSheet(env: Env, config: ModuleSheetConfig): Promise<M
     let addedHeaders: string[] = [];
 
     if (!existingSheet) {
-      await addSheet(env, config.sheetName);
-      created = true;
+      try {
+        await addSheet(env, config.sheetName);
+        created = true;
+      } catch (error) {
+        if (!(error instanceof AppError) || !error.details?.startsWith("status=400")) throw error;
+        invalidateSpreadsheetSheetList(env);
+        const sheets = await getSpreadsheetSheets(env);
+        if (!sheets.some((sheet) => sheet.title === config.sheetName)) throw error;
+      }
     }
 
     const currentHeaders = await readHeaders(env, config.sheetName);
@@ -2586,6 +2710,7 @@ function rowToCard(headers: string[], row: string[]): CardRecord {
     last4: stringValue(record.last4),
     closeDay: numberValue(record.closeDay),
     dueDay: numberValue(record.dueDay),
+    creditLimit: numberValue(record.creditLimit),
     active: booleanValue(record.active, true),
     createdAt: stringValue(record.createdAt)
   };
@@ -2756,6 +2881,21 @@ function rowToBudget(headers: string[], row: string[]): BudgetRecord {
     monthYear: stringValue(record.monthYear),
     ownerType: parseOwnerType(record.ownerType) ?? "Hogar",
     createdAt: stringValue(record.createdAt)
+  };
+}
+
+function rowToPersonalGoal(headers: string[], row: string[]): PersonalGoalRecord {
+  const record = rowToObject(headers, row);
+  return {
+    id: stringValue(record.id),
+    ownerId: stringValue(record.ownerId),
+    name: stringValue(record.name),
+    currency: normalizeCurrency(record.currency),
+    targetAmount: numberValue(record.targetAmount),
+    savedAmount: numberValue(record.savedAmount),
+    targetDate: stringValue(record.targetDate),
+    createdAt: stringValue(record.createdAt),
+    updatedAt: stringValue(record.updatedAt)
   };
 }
 

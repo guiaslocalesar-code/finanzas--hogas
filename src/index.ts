@@ -2,6 +2,7 @@ import { Context, Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
 import { createSessionToken, SESSION_COOKIE_NAME, sessionMaxAgeSeconds, verifySessionToken } from "./lib/auth";
 import { runParserSmokeTests } from "./lib/pdf-statements";
 import {
@@ -13,6 +14,7 @@ import {
   createCardSummary,
   createBudget,
   createManualInstallment,
+  createPersonalGoal,
   debugCardStatement,
   debugUploadCardStatementPdf,
   deleteCard,
@@ -33,6 +35,7 @@ import {
   listCards,
   listInstallmentProjections,
   listInstallments,
+  listPersonalGoals,
   payAccountPayable,
   registerCardStatementPayment,
   registerReimbursementPayment,
@@ -46,6 +49,7 @@ import {
   updateCard,
   updateCardStatement,
   updateInstallmentDetail,
+  updatePersonalGoal,
   verifyAppUserCredentials
 } from "./lib/finance-modules";
 import {
@@ -87,6 +91,8 @@ const app = new Hono<{ Bindings: Env; Variables: { sessionUser: SessionUser } }>
 app.get("/", async (c) => {
   return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
 });
+
+app.on("GET", ["/finanzas.css", "/finanzas.js"], (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.get("/health", (c) => {
   return c.json({ ok: true });
@@ -955,6 +961,45 @@ app.post("/api/budgets/duplicate-previous-month", async (c) => {
   return c.json({ ok: true, ...result });
 });
 
+const moneyInput = z.number().min(0).max(1_000_000_000_000).refine(
+  (value) => Math.round(value * 100) / 100 === value,
+  "Usá hasta dos decimales para los montos."
+);
+const goalFields = z.object({
+  name: z.string().trim().min(1).max(100),
+  targetAmount: moneyInput.refine((value) => value > 0, "El monto del objetivo debe ser mayor que cero."),
+  savedAmount: moneyInput,
+  targetDate: z.union([z.literal(""), z.iso.date()])
+});
+const goalCreate = goalFields.extend({ id: z.uuid(), currency: z.enum(["ARS", "USD"]) }).strict();
+const goalPatch = goalFields.partial().strict().refine((value) => Object.keys(value).length > 0);
+
+app.get("/api/goals", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await listPersonalGoals(c.env, c.get("sessionUser").userId));
+});
+
+app.post("/api/goals", async (c) => {
+  const parsed = goalCreate.safeParse(await safeJson(c));
+  if (!parsed.success) return c.json({ error: "Revisá el nombre, los montos y la fecha del objetivo." }, 400);
+
+  const { id, ...values } = parsed.data;
+  const { goal, created } = await createPersonalGoal(c.env, c.get("sessionUser").userId, id, values);
+  c.header("Cache-Control", "private, no-store");
+  return c.json(goal, created ? 201 : 200);
+});
+
+app.patch("/api/goals/:id", async (c) => {
+  const id = z.uuid().safeParse(c.req.param("id"));
+  const parsed = goalPatch.safeParse(await safeJson(c));
+  if (!id.success || !parsed.success) return c.json({ error: "Revisá los datos del objetivo." }, 400);
+
+  const goal = await updatePersonalGoal(c.env, c.get("sessionUser").userId, id.data, parsed.data);
+  if (!goal) return c.json({ error: "No se encontró el objetivo." }, 404);
+  c.header("Cache-Control", "private, no-store");
+  return c.json(goal);
+});
+
 app.get("/api/users", async (c) => {
   const guard = requireSuperadmin(c);
   if (guard) {
@@ -1215,6 +1260,11 @@ function validateCardPayload(
   setIfPresent(value, payload, "closeDay", numericField);
   setIfPresent(value, payload, "dueDay", numericField);
   setIfPresent(value, payload, "active", booleanField);
+  if ("creditLimit" in payload) {
+    const limit = moneyInput.safeParse(payload.creditLimit);
+    if (!limit.success) return { ok: false, error: "Ingresá un límite de crédito válido." };
+    value.creditLimit = limit.data;
+  }
 
   return { ok: true, value };
 }

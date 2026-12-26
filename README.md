@@ -17,6 +17,16 @@ Migracion de una app de finanzas personales desde Google Apps Script a Cloudflar
 
 Los movimientos se pueden filtrar por mes, tipo y persona. Los gastos e ingresos antiguos aparecen como **Sin asignar** hasta que se editen. Al guardar la primera asignación, la app agrega la columna opcional `assignedUserId` al final de los encabezados de `Transacciones`. Esta migración aditiva conserva los encabezados y filas existentes. Los endpoints de alta y edición aceptan `assignedUserId`. Para quitar una asignación, enviá una cadena vacía.
 
+La navegación usa una barra lateral en escritorio y una barra inferior en celular. **Preferencias → Apariencia** conserva el tema claro u oscuro en el navegador. **Reportes** usa los ingresos y gastos registrados para mostrar el flujo de seis meses, la evolución del balance y la comparación con el mes anterior.
+
+## Objetivos personales
+
+En **Más → Objetivos**, cada cuenta puede crear metas de ahorro en ARS o USD, fijar una fecha opcional y actualizar el total ahorrado. El avance se calcula con el monto de la meta y el saldo registrado manualmente. Los objetivos se guardan en la pestaña `ObjetivosPersonales` de Google Sheets, que se inicializa al abrir la sección. Este registro es independiente de los movimientos.
+
+- `GET /api/goals` lista los objetivos de la cuenta autenticada.
+- `POST /api/goals` crea un objetivo con `id` UUID, `name`, `currency`, `targetAmount`, `savedAmount` y `targetDate` (fecha ISO o cadena vacía). Al reintentar, reutilizá el mismo UUID y los mismos valores.
+- `PATCH /api/goals/:id` actualiza los campos enviados entre `name`, `targetAmount`, `savedAmount` y `targetDate`. El saldo se envía como total.
+
 ## Conectar un agente privado por MCP
 
 La ruta HTTPS `/mcp` usa Streamable HTTP sin estado. Está deshabilitada hasta que el Worker tenga el secret `DOT_API_TOKEN`. Configurá una clave aleatoria de uso exclusivo con `npx wrangler secret put DOT_API_TOKEN` y guardala en el gestor de secretos del cliente. El cliente debe poder enviar `Authorization: Bearer <clave>`. Para un cliente privado de Codex, se puede usar una entrada como esta, con el dominio real del Worker:
@@ -74,7 +84,8 @@ Si la hoja esta vacia, el Worker crea esos headers automaticamente en la primera
 La ampliacion modular de tarjetas usa estas hojas adicionales:
 
 - `Tarjetas`
-  - `cardId,issuer,brand,bank,holder,last4,closeDay,dueDay,active,createdAt`
+  - `cardId,issuer,brand,bank,holder,last4,closeDay,dueDay,active,createdAt,creditLimit`
+  - `creditLimit` es un importe opcional en ARS. La columna se agrega al final de la hoja existente y se puede configurar desde el formulario de la tarjeta.
 - `ResumenesTarjeta`
   - `summaryId,cardId,issuer,bank,holder,fileName,statementDate,closingDate,dueDate,nextDueDate,totalAmount,minimumPayment,currency,rawText,parseStatus,createdAt`
 - `CuotasProyectadas`

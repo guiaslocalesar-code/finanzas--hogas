@@ -22,7 +22,8 @@ export const CARD_HEADERS = [
   "closeDay",
   "dueDay",
   "active",
-  "createdAt"
+  "createdAt",
+  "creditLimit"
 ] as const;
 
 export const CARD_SUMMARY_SHEET_NAME = "ResumenesTarjeta";
@@ -113,6 +114,11 @@ export const BUDGET_HEADERS = [
   "monthYear",
   "ownerType",
   "createdAt"
+] as const;
+
+export const PERSONAL_GOAL_SHEET_NAME = "ObjetivosPersonales";
+export const PERSONAL_GOAL_HEADERS = [
+  "id", "ownerId", "name", "currency", "targetAmount", "savedAmount", "targetDate", "createdAt", "updatedAt"
 ] as const;
 
 export const APP_USER_SHEET_NAME = "Usuarios";
@@ -261,6 +267,7 @@ export interface CardRecord extends Record<string, string | number | boolean> {
   last4: string;
   closeDay: number;
   dueDay: number;
+  creditLimit: number;
   active: boolean;
   createdAt: string;
 }
@@ -362,6 +369,23 @@ export interface BudgetSummaryResponse {
   monthYear: string;
   items: BudgetSummaryItem[];
 }
+
+export interface PersonalGoalInput {
+  name: string;
+  currency: "ARS" | "USD";
+  targetAmount: number;
+  savedAmount: number;
+  targetDate: string;
+}
+
+export interface PersonalGoalRecord extends PersonalGoalInput {
+  id: string;
+  ownerId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PersonalGoalUpdate = Partial<Omit<PersonalGoalInput, "currency">>;
 
 export interface BusinessReimbursementRecord extends Record<string, string | number | boolean> {
   reimbursementId: string;
