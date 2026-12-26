@@ -99,7 +99,10 @@ app.get("/", async (c) => {
   return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
 });
 
-app.on("GET", ["/finanzas.css", "/finanzas.js", "/tarjetas.js", "/tarjetas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg"], (c) => c.env.ASSETS.fetch(c.req.raw));
+app.on("GET", [
+  "/finanzas.css", "/finanzas.js", "/tarjetas.js", "/tarjetas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg",
+  "/card-logos/bna.png", "/card-logos/santander.jpg", "/card-logos/naranja-x.png", "/card-logos/mercado-pago.jpg", "/card-logos/visa.png"
+], (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.get("/health", (c) => {
   return c.json({ ok: true });
