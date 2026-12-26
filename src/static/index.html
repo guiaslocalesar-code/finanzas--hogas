@@ -277,6 +277,22 @@
     </section>
     <section class="panel" id="settingsPanel">
       <div class="grid-2">
+        <div class="sheet-card" id="dotSettingsCard" hidden>
+          <div class="sheet-hdr"><div><div class="sheet-title">Conectar DOT</div><div class="sheet-sub">MCP remoto · Streamable HTTP · Bearer token</div></div></div>
+          <div class="fgrp">
+            <label class="flbl" for="dotServerUrl">URL del servidor MCP</label>
+            <input class="finput" id="dotServerUrl" type="url" readonly>
+          </div>
+          <div class="toolbar">
+            <button class="mini-btn" type="button" onclick="copyDotUrl()">Copiar URL</button>
+            <button class="mini-btn primary" type="button" id="copyDotTokenBtn" onclick="copyDotToken()">Copiar token</button>
+          </div>
+          <div class="fgrp" id="dotTokenFallback" style="margin-top:12px" hidden>
+            <label class="flbl" for="dotTokenValue">Token de acceso</label>
+            <input class="finput" id="dotTokenValue" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <p class="hint" id="dotCopyStatus" role="status" aria-live="polite"></p>
+        </div>
         <div class="sheet-card" id="deviceUnlockCard">
           <div class="sheet-hdr"><div><div class="sheet-title">Desbloqueo rápido</div><div class="sheet-sub">Usa Face ID, huella o PIN del dispositivo después del login</div></div></div>
           <div class="inline-status" id="deviceUnlockStatus">Todavía no activaste el desbloqueo rápido en este dispositivo.</div>
@@ -359,6 +375,7 @@
     var MNS=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"],MNS_S=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
     document.addEventListener("DOMContentLoaded",function(){safeRun("init",function(){setVal("fDate",today());setVal("reimbursementPaymentDate",today());setVal("statementPaymentDate",today());updateMLabel();bindTabs();bindTransactionList();bindStatementUploadUI();initTheme();setType("expense");loadAll();});});
     document.addEventListener("visibilitychange",function(){
+      if(document.hidden)clearDotToken();
       if(document.hidden||!currentUser||quickUnlockState.pending||Date.now()-lastOverviewAt<30000||!byId("loadScreen").classList.contains("hide"))return;
       loadOverview().catch(function(error){console.warn("Actualizar resumen",error)});
       loadVisiblePanel();
@@ -381,6 +398,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function initTheme(){var html=document.documentElement,theme=window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light",toggle=byId("themeTgl");html.setAttribute("data-theme",theme);setThemeIcon(theme);if(toggle)toggle.addEventListener("click",function(){theme=theme==="dark"?"light":"dark";html.setAttribute("data-theme",theme);setThemeIcon(theme);if(chartD||chartB)setTimeout(render,60)})}
     function setThemeIcon(theme){var el=byId("themeTgl");if(!el)return;el.innerHTML=theme==="dark"?"<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='12' cy='12' r='5'></circle><path d='M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42'></path></svg>":"<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'></path></svg>"}
     function openPanel(panelId){
+      if(currentPanel==="settingsPanel"&&panelId!=="settingsPanel")clearDotToken();
       currentPanel=panelId;
       qsa(".nav-tab").forEach(function(tab){
         var active=tab.dataset.panel===panelId;
@@ -700,7 +718,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function isDeviceUnlockSatisfied(userId){return !!(userId&&sessionStorage.getItem(deviceUnlockSessionKey(userId))==="1")}
     function markDeviceUnlockSatisfied(userId){if(userId)sessionStorage.setItem(deviceUnlockSessionKey(userId),"1")}
     function refreshQuickUnlockState(user){var record=user?getDeviceUnlockRecord(user.userId):null;quickUnlockState.record=record;quickUnlockState.enabled=!!record;quickUnlockState.pending=!!(user&&record&&!isDeviceUnlockSatisfied(user.userId));updateQuickUnlockUi()}
-    function updateQuickUnlockUi(message,tone){var deviceStatus=byId("deviceUnlockStatus"),enableBtn=byId("enableDeviceUnlockBtn"),testBtn=byId("testDeviceUnlockBtn"),removeBtn=byId("removeDeviceUnlockBtn"),quickStatus=byId("quickUnlockStatus"),quickBtn=byId("quickUnlockBtn"),quickBox=byId("quickUnlockBox"),brandingCard=byId("brandingSettingsCard"),usersCard=byId("usersSettingsCard"),settingsTab=byId("settingsTab"),canAdmin=!!(currentUser&&currentUser.role==="superadmin"),authenticated=!!(currentUser&&authState.authenticated),supported=quickUnlockState.supported;if(settingsTab)settingsTab.hidden=!authenticated;if(brandingCard)brandingCard.hidden=!canAdmin;if(usersCard)usersCard.hidden=!canAdmin;if(deviceStatus){deviceStatus.className="inline-status"+(tone?" "+tone:quickUnlockState.enabled?" ok":"");deviceStatus.textContent=message||(!supported?"Este navegador no soporta Face ID / PIN via passkeys.":quickUnlockState.enabled?"Desbloqueo rápido activo en este dispositivo para "+(currentUser?(currentUser.displayName||currentUser.username):"tu cuenta")+". Se vuelve a pedir tras 5 minutos sin actividad.":"Todavía no activaste el desbloqueo rápido en este dispositivo.")}if(enableBtn)enableBtn.disabled=!authenticated||!supported;if(testBtn)testBtn.disabled=!quickUnlockState.enabled||!authenticated||!supported;if(removeBtn)removeBtn.disabled=!quickUnlockState.enabled||!authenticated;if(quickBox)quickBox.hidden=!quickUnlockState.pending;if(quickStatus&&quickUnlockState.pending)quickStatus.textContent="Verifica tu identidad con Face ID, huella o PIN para abrir la app.";if(quickBtn)quickBtn.disabled=!quickUnlockState.pending}
+    function updateQuickUnlockUi(message,tone){var deviceStatus=byId("deviceUnlockStatus"),enableBtn=byId("enableDeviceUnlockBtn"),testBtn=byId("testDeviceUnlockBtn"),removeBtn=byId("removeDeviceUnlockBtn"),quickStatus=byId("quickUnlockStatus"),quickBtn=byId("quickUnlockBtn"),quickBox=byId("quickUnlockBox"),brandingCard=byId("brandingSettingsCard"),usersCard=byId("usersSettingsCard"),settingsTab=byId("settingsTab"),canAdmin=!!(currentUser&&currentUser.role==="superadmin"),authenticated=!!(currentUser&&authState.authenticated),supported=quickUnlockState.supported;updateDotSettings(canAdmin&&authenticated&&!quickUnlockState.pending);if(settingsTab)settingsTab.hidden=!authenticated;if(brandingCard)brandingCard.hidden=!canAdmin;if(usersCard)usersCard.hidden=!canAdmin;if(deviceStatus){deviceStatus.className="inline-status"+(tone?" "+tone:quickUnlockState.enabled?" ok":"");deviceStatus.textContent=message||(!supported?"Este navegador no soporta Face ID / PIN via passkeys.":quickUnlockState.enabled?"Desbloqueo rápido activo en este dispositivo para "+(currentUser?(currentUser.displayName||currentUser.username):"tu cuenta")+". Se vuelve a pedir tras 5 minutos sin actividad.":"Todavía no activaste el desbloqueo rápido en este dispositivo.")}if(enableBtn)enableBtn.disabled=!authenticated||!supported;if(testBtn)testBtn.disabled=!quickUnlockState.enabled||!authenticated||!supported;if(removeBtn)removeBtn.disabled=!quickUnlockState.enabled||!authenticated;if(quickBox)quickBox.hidden=!quickUnlockState.pending;if(quickStatus&&quickUnlockState.pending)quickStatus.textContent="Verifica tu identidad con Face ID, huella o PIN para abrir la app.";if(quickBtn)quickBtn.disabled=!quickUnlockState.pending}
     async function enableDeviceUnlock(){if(!currentUser){toast("Primero inici? sesión");return}if(!quickUnlockState.supported){toast("Este navegador no soporta desbloqueo biométrico");return}try{updateQuickUnlockUi("Esperando confirmación del dispositivo...","warn");var credential=await navigator.credentials.create({publicKey:{challenge:randomChallenge(32),rp:{name:appBranding.appName||"FinanzasHogar"},user:{id:userIdBytes(currentUser.userId),name:currentUser.username,displayName:currentUser.displayName||currentUser.username},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{userVerification:"required",residentKey:"preferred"},timeout:60000,attestation:"none"}});if(!credential||!credential.rawId)throw new Error("No se pudo registrar el dispositivo.");saveDeviceUnlockRecord({userId:currentUser.userId,username:currentUser.username,displayName:currentUser.displayName||currentUser.username,credentialId:bufferToBase64Url(credential.rawId),createdAt:new Date().toISOString()});markDeviceUnlockSatisfied(currentUser.userId);refreshQuickUnlockState(currentUser);resetInactivityTimer();toast("Desbloqueo rápido activado en este dispositivo")}catch(error){console.warn("enableDeviceUnlock",error);updateQuickUnlockUi("No se pudo activar el desbloqueo rápido. "+(error&&error.message?error.message:"Intentá de nuevo."),"error")}}
     async function verifyDeviceUnlockNow(){if(!currentUser){toast("Primero inici? sesión");return false}var record=getDeviceUnlockRecord(currentUser.userId);if(!record){toast("Todavía no activaste el desbloqueo rápido");refreshQuickUnlockState(currentUser);return false}try{updateQuickUnlockUi("Esperando Face ID, huella o PIN...","warn");var assertion=await navigator.credentials.get({publicKey:{challenge:randomChallenge(32),allowCredentials:[{type:"public-key",id:base64UrlToUint8Array(record.credentialId)}],userVerification:"required",timeout:60000}});if(!assertion)throw new Error("No se pudo validar el dispositivo.");markDeviceUnlockSatisfied(currentUser.userId);refreshQuickUnlockState(currentUser);applyAuthSession({authenticated:true,needsBootstrap:false,user:currentUser,branding:appBranding});resetInactivityTimer();toast("Dispositivo verificado");await loadAll();return true}catch(error){console.warn("verifyDeviceUnlockNow",error);quickUnlockState.pending=true;updateQuickUnlockUi("No se pudo desbloquear este dispositivo. "+(error&&error.message?error.message:"Intentá nuevamente."),"error");return false}}
     function disableDeviceUnlock(){if(!currentUser)return;clearInactivityTimer();clearDeviceUnlockRecord(currentUser.userId);refreshQuickUnlockState(currentUser);toast("Desbloqueo rápido desactivado en este dispositivo")}
@@ -709,6 +727,89 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function handleAuthRequired(message){overviewSequence++;panelLoads.clear();currentPanel="summaryPanel";authState.authenticated=false;currentUser=null;applyAuthSession({authenticated:false,needsBootstrap:false,branding:appBranding});setAuthStatus(message||"Necesitás iniciar sesión.","error");showLoading(false)}
     async function loadUsers(){if(!currentUser||currentUser.role!=="superadmin")return;users=await requestJson("/api/users")||[];renderUsers()}
     async function loadSettingsPanelData(){if(!currentUser)return;var payload=await requestJson("/api/settings");applyBranding(payload&&payload.branding?payload.branding:appBranding);updateQuickUnlockUi();if(currentUser.role==="superadmin")await loadUsers()}
+
+    let dotTokenRequest = null;
+
+    function updateDotSettings(visible) {
+      byId("dotSettingsCard").hidden = !visible;
+      if (visible) setVal("dotServerUrl", new URL("/mcp", window.location.href).href);
+      else clearDotToken();
+    }
+
+    function clearDotToken() {
+      dotTokenRequest?.abort();
+      dotTokenRequest = null;
+      setVal("dotTokenValue", "");
+      byId("dotTokenFallback").hidden = true;
+      byId("copyDotTokenBtn").disabled = false;
+      byId("dotCopyStatus").textContent = "";
+    }
+
+    async function copyDotUrl() {
+      const field = byId("dotServerUrl");
+      try {
+        await navigator.clipboard.writeText(field.value);
+        toast("URL de DOT copiada");
+      } catch {
+        field.focus();
+        field.select();
+        toast("Copiá la URL seleccionada.");
+      }
+    }
+
+    async function copyDotToken() {
+      if (byId("dotSettingsCard").hidden || dotTokenRequest) return;
+      clearDotToken();
+      const request = new AbortController();
+      const status = byId("dotCopyStatus");
+      const button = byId("copyDotTokenBtn");
+      dotTokenRequest = request;
+      button.disabled = true;
+      status.textContent = "Buscando el token…";
+
+      try {
+        const tokenRequest = requestJson("/api/settings/dot-token", {
+          method: "POST", cache: "no-store", signal: request.signal
+        }).then(response => response.token);
+
+        // Start the clipboard write during the tap, as required by Safari.
+        let clipboardWrite = Promise.resolve(false);
+        if (typeof ClipboardItem === "function" && navigator.clipboard?.write) {
+          const content = tokenRequest.then(token => {
+            request.signal.throwIfAborted();
+            return new Blob([token], { type: "text/plain" });
+          });
+          try {
+            clipboardWrite = navigator.clipboard.write([new ClipboardItem({ "text/plain": content })])
+              .then(() => true, () => false);
+          } catch {
+            // The selectable field below still works if the browser rejects a ClipboardItem.
+          }
+          content.catch(() => {});
+        }
+
+        const [token, copied] = await Promise.all([tokenRequest, clipboardWrite]);
+        if (request.signal.aborted) return;
+        if (copied) {
+          status.textContent = "Token copiado. Pegalo en el campo Bearer de tu DOT.";
+          return;
+        }
+        setVal("dotTokenValue", token);
+        byId("dotTokenFallback").hidden = false;
+        const fallback = byId("dotTokenValue");
+        fallback.focus();
+        fallback.select();
+        status.textContent = "Copiá el token seleccionado y pegalo en el campo Bearer de tu DOT.";
+      } catch (error) {
+        if (!request.signal.aborted) status.textContent = error.message || "No se pudo obtener el token.";
+      } finally {
+        if (dotTokenRequest === request) {
+          dotTokenRequest = null;
+          button.disabled = false;
+        }
+      }
+    }
+
     function renderUsers(){var el=byId("usersList");if(!el)return;if(!users.length){el.innerHTML="<div class='empty-card'><h3>Sin usuarios</h3><p>Creá el primero desde este panel.</p></div>";return}el.innerHTML=users.map(function(user){return"<div class='list-row'><div class='list-main'><div class='list-title'>"+esc(user.displayName||user.username)+"</div><div class='list-meta'><span>@"+esc(user.username)+"</span><span>"+esc(user.role||"user")+"</span><span>"+(user.active?"Activo":"Inactivo")+"</span></div></div><div class='list-side'><button class='mini-btn' type='button' onclick='editSettingsUser("+JSON.stringify(user.userId)+")'>Editar</button></div></div>"}).join("")}
     function editSettingsUser(userId){var user=(users||[]).find(function(item){return item.userId===userId});if(!user)return;editingSettingsUserId=userId;setVal("settingsUserId",user.userId);setVal("settingsUsername",user.username);setVal("settingsDisplayName",user.displayName);setVal("settingsUserRole",user.role||"user");setVal("settingsUserActive",String(user.active!==false));setVal("settingsUserPassword","")}
     function resetSettingsUserForm(){editingSettingsUserId="";setVal("settingsUserId","");setVal("settingsUsername","");setVal("settingsDisplayName","");setVal("settingsUserRole","user");setVal("settingsUserActive","true");setVal("settingsUserPassword","")}

@@ -31,6 +31,8 @@ El agente puede listar personas activas, consultar movimientos por mes, registra
 
 Esta configuración es para clientes privados con soporte de token Bearer. Un cliente que solo admita OAuth requiere configurar un proveedor de OAuth. La clave no se comparte en el repositorio, la planilla ni los mensajes al agente.
 
+En la app, **Ajustes → Conectar DOT** permite copiar la URL y el token desde una cuenta superadmin. El botón de copia consulta `POST /api/settings/dot-token` con la sesión de la app. La respuesta lleva `Cache-Control: private, no-store`.
+
 ## Estructura
 
 ```text

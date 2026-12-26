@@ -1034,6 +1034,21 @@ app.get("/api/settings", async (c) => {
   });
 });
 
+app.post("/api/settings/dot-token", (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const guard = requireSuperadmin(c);
+  if (guard) {
+    return guard;
+  }
+
+  const token = c.env.DOT_API_TOKEN?.trim();
+  if (!token) {
+    return c.json({ ok: false, error: "La conexión de DOT todavía no está activada." }, 404);
+  }
+
+  return c.json({ token });
+});
+
 app.patch("/api/settings/branding", async (c) => {
   const guard = requireSuperadmin(c);
   if (guard) {
