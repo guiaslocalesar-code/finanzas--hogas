@@ -304,34 +304,31 @@
           <button class="btn-ghost" type="button" onclick="byId('budgetEditor').hidden=true" style="margin-top:10px">Cerrar</button>
         </div>
     </section>
-    <section class="panel" id="goalsPanel" aria-labelledby="goalsHeading">
-      <div class="grid-2">
-        <div class="sheet-card">
-          <div class="sheet-hdr">
-            <div><h2 class="sheet-title" id="goalsHeading">Objetivos personales</h2><div class="sheet-sub">Tus metas de ahorro y su avance</div></div>
-            <button class="mini-btn primary" type="button" onclick="editPersonalGoal()">Nuevo objetivo</button>
-          </div>
-          <div class="stack" id="personalGoalsList" onclick="handlePersonalGoalClick(event)"></div>
-        </div>
-        <form class="sheet-card" id="goalEditor" onsubmit="submitPersonalGoal(event)">
-          <h2 class="sheet-title" id="goalFormTitle">Nuevo objetivo</h2>
-          <fieldset id="goalFields">
-            <div class="fgrp"><label class="flbl" for="goalName">Nombre</label><input class="finput" id="goalName" maxlength="100" placeholder="Ej. Fondo de emergencia" required></div>
-            <div class="field-grid">
-              <div class="fgrp"><label class="flbl" for="goalTargetAmount">Monto objetivo</label><input class="finput" id="goalTargetAmount" type="number" inputmode="decimal" min="0.01" max="1000000000000" step="0.01" required></div>
-              <div class="fgrp"><label class="flbl" for="goalCurrency">Moneda</label><select class="fsel" id="goalCurrency"><option value="ARS">Pesos (ARS)</option><option value="USD">Dólares (USD)</option></select></div>
-            </div>
-            <div class="field-grid">
-              <div class="fgrp"><label class="flbl" for="goalSavedAmount">Ahorrado hasta hoy</label><input class="finput" id="goalSavedAmount" type="number" inputmode="decimal" min="0" max="1000000000000" step="0.01" value="0" required></div>
-              <div class="fgrp"><label class="flbl" for="goalTargetDate">Fecha objetivo <span class="flbl-opt">opcional</span></label><input class="finput" id="goalTargetDate" type="date"></div>
-            </div>
-            <button class="btn-submit" type="submit" id="goalSaveButton">Guardar objetivo</button>
-            <button class="btn-ghost" type="button" id="goalCancelButton" onclick="resetPersonalGoalForm()" style="margin-top:10px" hidden>Cancelar edición</button>
-          </fieldset>
-          <p class="hint" id="goalFormStatus" role="status" aria-live="polite"></p>
-        </form>
+    <section class="panel" id="goalsPanel" aria-labelledby="pageTitle">
+      <div id="goalsInsights" class="goals-insights" hidden></div>
+      <div id="goalsFilters" class="goals-filters" hidden>
+        <button type="button" class="mini-btn" id="goalsActiveFilter" onclick="setPersonalGoalsFilter(false)" aria-pressed="true">En curso</button>
+        <button type="button" class="mini-btn" id="goalsDoneFilter" onclick="setPersonalGoalsFilter(true)" aria-pressed="false">Completados</button>
       </div>
+      <div id="personalGoalsList" class="personal-goal-grid" onclick="handlePersonalGoalClick(event)"></div>
     </section>
+    <dialog class="finance-drawer goal-drawer" id="goalDrawer" aria-labelledby="goalFormTitle" onclick="if(event.target===this) closePersonalGoalDrawer()" oncancel="if(goalSaveOperation) event.preventDefault()">
+      <form id="goalEditor" class="goal-drawer-form" onsubmit="submitPersonalGoal(event)">
+        <header class="goal-drawer-header"><h2 id="goalFormTitle">Nuevo objetivo</h2><button class="btn-icon" type="button" onclick="closePersonalGoalDrawer()" aria-label="Cerrar panel">×</button></header>
+        <fieldset id="goalFields">
+          <div class="fgrp"><label class="flbl" for="goalName">Nombre</label><input class="finput" id="goalName" maxlength="100" placeholder="Ej. Fondo de emergencia" required></div>
+          <div class="goal-drawer-row">
+            <div class="fgrp"><label class="flbl" for="goalTargetAmount">Monto objetivo</label><input class="finput" id="goalTargetAmount" type="number" inputmode="decimal" min="0.01" max="1000000000000" step="0.01" required></div>
+            <div class="fgrp"><label class="flbl" for="goalCurrency">Moneda</label><select class="fsel" id="goalCurrency"><option value="ARS">Pesos (ARS)</option><option value="USD">Dólares (USD)</option></select></div>
+          </div>
+          <div class="fgrp"><label class="flbl" for="goalSavedAmount">Ahorrado hasta hoy</label><input class="finput" id="goalSavedAmount" type="number" inputmode="decimal" min="0" max="1000000000000" step="0.01" value="0" required></div>
+          <div class="fgrp"><label class="flbl" for="goalTargetDate">Fecha objetivo <span class="flbl-opt">opcional</span></label><input class="finput" id="goalTargetDate" type="date"></div>
+          <p class="goal-drawer-status" id="goalFormStatus" role="status" aria-live="polite"></p>
+        </fieldset>
+        <footer class="goal-drawer-footer"><button class="mini-btn" type="button" id="goalCancelButton" onclick="closePersonalGoalDrawer()">Cancelar</button>
+          <button class="mini-btn primary" type="submit" id="goalSaveButton">Guardar objetivo</button></footer>
+      </form>
+    </dialog>
     <section class="panel" id="reimbursementsPanel">
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">El negocio me debe este mes</div><div class="kpi-val exp" id="rbMonth">$0</div><div class="kpi-sub">Pendientes</div></div>
@@ -762,29 +759,62 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       renderPersonalGoals();
     }
 
+    let showingCompletedGoals = false;
+
+    function setPersonalGoalsFilter(completed) {
+      showingCompletedGoals = completed;
+      renderPersonalGoals();
+    }
+
     function renderPersonalGoals() {
-      const list = byId("personalGoalsList");
-      if (!personalGoals.length) {
-        list.innerHTML = '<div class="empty-card"><h3>Todavía no tenés objetivos</h3><p>Creá una meta y anotá cuánto ya ahorraste.</p></div>';
+      const grid = byId("personalGoalsList");
+      const active = personalGoals.filter((goal) => goal.savedAmount < goal.targetAmount);
+      const complete = personalGoals.filter((goal) => goal.savedAmount >= goal.targetAmount);
+      const hasGoals = personalGoals.length > 0;
+      const insights = byId("goalsInsights");
+      insights.hidden = !hasGoals;
+      byId("goalsFilters").hidden = !hasGoals;
+      byId("goalsActiveFilter").textContent = "En curso (" + active.length + ")";
+      byId("goalsDoneFilter").textContent = "Completados (" + complete.length + ")";
+      byId("goalsActiveFilter").setAttribute("aria-pressed", String(!showingCompletedGoals));
+      byId("goalsDoneFilter").setAttribute("aria-pressed", String(showingCompletedGoals));
+
+      if (!hasGoals) {
+        insights.replaceChildren();
+        grid.innerHTML = '<div class="sheet-card goals-empty"><span class="goal-symbol">' + uiIcon("goal") +
+          '</span><h2>Todavía no tenés objetivos</h2><p>Creá una meta de ahorro y registrá tu avance a medida que te acerques.</p></div>';
         return;
       }
 
-      const goals = [...personalGoals].sort((a, b) =>
-        Number(a.savedAmount >= a.targetAmount) - Number(b.savedAmount >= b.targetAmount) ||
-        b.createdAt.localeCompare(a.createdAt)
-      );
-      list.innerHTML = goals.map(goal => {
+      const totals = new Map();
+      for (const goal of personalGoals) totals.set(goal.currency, (totals.get(goal.currency) || 0) + goal.savedAmount);
+      insights.innerHTML = '<div class="sheet-card goals-total"><span>Ahorrado en tus objetivos</span><div>' +
+        [...totals].sort(([left],[right]) => left.localeCompare(right)).map(([currency, amount]) =>
+          '<strong>' + esc(goalMoneyFormat[currency].format(amount)) + '</strong>').join("") + '</div></div>';
+
+      const shown = (showingCompletedGoals ? complete : active).slice().sort((a,b) => {
+        if (showingCompletedGoals) return (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt);
+        return (a.targetDate || "9999").localeCompare(b.targetDate || "9999") || b.createdAt.localeCompare(a.createdAt);
+      });
+      if (!shown.length) {
+        grid.innerHTML = '<div class="sheet-card goals-empty goals-filter-empty"><p>' +
+          (showingCompletedGoals ? 'Todavía no completaste ningún objetivo.' : 'No tenés objetivos en curso.') + '</p></div>';
+        return;
+      }
+
+      grid.innerHTML = shown.map((goal) => {
         const format = goalMoneyFormat[goal.currency];
-        const complete = goal.savedAmount >= goal.targetAmount;
-        const percent = complete ? 100 : Math.floor(goal.savedAmount / goal.targetAmount * 100);
+        const done = goal.savedAmount >= goal.targetAmount;
+        const percent = done ? 100 : Math.floor(goal.savedAmount / goal.targetAmount * 100);
         const remaining = Math.max(0, Math.round((goal.targetAmount - goal.savedAmount) * 100) / 100);
-        const date = goal.targetDate ? " · Meta al " + goal.targetDate.split("-").reverse().join("/") : "";
-        return '<article class="goal-item"><div class="goal-item-head"><div><div class="list-title">' + esc(goal.name)
-          + '</div><div class="sheet-sub">' + esc(format.format(goal.savedAmount)) + ' de ' + esc(format.format(goal.targetAmount))
-          + '</div></div><button class="mini-btn" type="button" data-goal-id="' + esc(goal.id) + '">Editar</button></div>'
-          + '<progress class="goal-progress" value="' + percent + '" max="100" aria-label="Avance del objetivo"></progress>'
-          + '<div class="sheet-sub">' + esc(complete ? "Objetivo alcanzado" : percent + "% · Faltan " + format.format(remaining))
-          + esc(date) + '</div></article>';
+        const targetDate = goal.targetDate ? displayDate(goal.targetDate, new Intl.DateTimeFormat("es-AR", { dateStyle: "medium" })) : "";
+        return '<article class="sheet-card personal-goal"><div class="personal-goal-top"><span class="goal-symbol">' + uiIcon("goal") +
+          '</span><div><h2>' + esc(goal.name) + '</h2>' + (targetDate ? '<p>' + esc(targetDate) + '</p>' : '') +
+          '</div><button type="button" class="mini-btn" data-goal-id="' + esc(goal.id) + '" aria-label="Editar ' + esc(goal.name) +
+          '">Editar</button></div><div class="personal-goal-amount"><strong>' + esc(format.format(goal.savedAmount)) +
+          '</strong><span>de ' + esc(format.format(goal.targetAmount)) + '</span></div><progress class="goal-progress" value="' +
+          percent + '" max="100" aria-label="Avance de ' + esc(goal.name) + '"></progress><div class="personal-goal-footer"><span>' +
+          (done ? 'Completado' : 'Faltan ' + esc(format.format(remaining))) + '</span><strong>' + percent + '%</strong></div></article>';
       }).join("");
     }
 
@@ -798,16 +828,22 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       goalDraftId = "";
       byId("goalEditor").reset();
       byId("goalCurrency").disabled = false;
-      byId("goalCancelButton").hidden = true;
       byId("goalFormTitle").textContent = "Nuevo objetivo";
       byId("goalSaveButton").textContent = "Guardar objetivo";
       byId("goalFormStatus").textContent = "";
     }
 
+    function closePersonalGoalDrawer() {
+      if (!goalSaveOperation && byId("goalDrawer").open) byId("goalDrawer").close();
+    }
+
     function clearPersonalGoals() {
       personalGoals = [];
+      showingCompletedGoals = false;
+      if (byId("goalDrawer").open) byId("goalDrawer").close();
       goalLoadVersion++;
       goalSaveOperation = null;
+      byId("goalSaveButton").disabled = false;
       byId("goalFields").disabled = false;
       resetPersonalGoalForm();
       renderPersonalGoals();
@@ -825,11 +861,10 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
         setVal("goalCurrency", goal.currency);
         setVal("goalTargetDate", goal.targetDate);
         byId("goalCurrency").disabled = true;
-        byId("goalCancelButton").hidden = false;
         byId("goalFormTitle").textContent = "Editar objetivo";
         byId("goalSaveButton").textContent = "Guardar cambios";
       }
-      scrollIntoViewById("goalEditor");
+      if (!byId("goalDrawer").open) byId("goalDrawer").showModal();
       focusById(goalBeingEdited ? "goalSavedAmount" : "goalName");
     }
 
@@ -858,6 +893,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       const operation = {};
       goalSaveOperation = operation;
       byId("goalFields").disabled = true;
+      byId("goalSaveButton").disabled = true;
       status.textContent = "Guardando…";
       try {
         const goal = await requestJson(existing ? "/api/goals/" + encodeURIComponent(existing.id) : "/api/goals", {
@@ -867,9 +903,10 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
         goalLoadVersion++;
         personalGoals = personalGoals.filter(item => item.id !== goal.id);
         personalGoals.push(goal);
+        showingCompletedGoals = goal.savedAmount >= goal.targetAmount;
         renderPersonalGoals();
+        byId("goalDrawer").close();
         resetPersonalGoalForm();
-        status.textContent = "Objetivo guardado.";
         toast("Objetivo guardado");
       } catch (error) {
         if (goalSaveOperation === operation) status.textContent = error.message || "No se pudo guardar el objetivo.";
@@ -877,6 +914,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
         if (goalSaveOperation === operation) {
           goalSaveOperation = null;
           byId("goalFields").disabled = false;
+          byId("goalSaveButton").disabled = false;
         }
       }
     }
