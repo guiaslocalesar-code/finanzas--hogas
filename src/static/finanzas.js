@@ -3,7 +3,7 @@
 const panelDetails = {
   summaryPanel: { title: "Inicio", month: true, mainTab: "summaryPanel" },
   activityPanel: { title: "Movimientos", month: true, action: "Registrar", mainTab: "activityPanel" },
-  cardsPanel: { title: "Tarjetas", month: true, action: "Agregar tarjeta", mainTab: "cardsPanel" },
+  cardsPanel: { title: "Tarjetas", action: "Agregar tarjeta", mainTab: "cardsPanel" },
   duePanel: { title: "Vencimientos", subtitle: "Calendario y estado de tus pagos", month: true, action: "Nuevo vencimiento" },
   budgetsPanel: { title: "Presupuestos", month: true, action: "Editar metas" },
   reportsPanel: { title: "Reportes", subtitle: "Análisis de los movimientos del hogar", month: true },
@@ -24,12 +24,11 @@ const chartNumber = new Intl.NumberFormat("es-AR", { notation: "compact", maximu
 const percentage = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 1 });
 const reportColors = ["var(--chart-a)", "var(--chart-b)", "#48a7bd", "#7291ca", "#a184cb", "var(--text-f)"];
 
-let selectedCardId = "";
 let selectedDueDate = "";
 let selectedDueGroup = "all";
 
 function resetFinanceView() {
-  selectedCardId = "";
+  window.cardWorkspace?.reset();
   selectedDueDate = "";
   selectedDueGroup = "all";
   txs = [];
@@ -140,15 +139,13 @@ function recentMonths() {
 
 function render() {
   const month = summaryForMonth(activeYearMonth());
-  const unpaidCards = Number(dashboardData?.statementsRemainingForMonth || 0);
-  const householdExpenses = month.expense + unpaidCards;
-  const balance = month.income - householdExpenses;
+  const balance = month.balance;
   textAt("kBal", displayMoney(balance));
   textAt("kInc", displayMoney(month.income));
-  textAt("kExp", displayMoney(householdExpenses));
+  textAt("kExp", displayMoney(month.expense));
   textAt("kBalSub", balance < 0 ? "Déficit" : "");
   textAt("kIncSub", "");
-  textAt("kExpSub", unpaidCards ? "Incluye tarjetas pendientes" : "");
+  textAt("kExpSub", "");
   textAt("sidebarUserName", currentUser?.displayName || currentUser?.username || "Mi hogar");
   renderFlowChart("homeFlowChart", recentMonths());
   renderRecentMovements();
@@ -318,37 +315,7 @@ function renderReportCategories(total) {
 }
 
 function renderCards() {
-  if (cards.length && !cards.some(card => card.cardId === selectedCardId)) selectedCardId = cards.find(card => card.active)?.cardId || cards[0].cardId;
-  const current = cards.find(card => card.cardId === selectedCardId);
-  byId("cardsList").innerHTML = cards.length ? cards.map(card => `
-    <button type="button" class="bank-card ${card.cardId === selectedCardId ? "selected" : ""}" aria-pressed="${card.cardId === selectedCardId}" data-ui-action="select-card" data-value="${esc(card.cardId)}">
-      <span>${esc(card.issuer || card.bank || "Tarjeta")}</span><strong>${esc(card.brand || "Tarjeta")}</strong><span>•••• ${esc(card.last4 || "—")}</span>
-    </button>`).join("") : '<div class="empty-card"><p>Agregá una tarjeta para consultar sus resúmenes y cuotas.</p></div>';
-  byId("cardConsumption").hidden = !current;
-  if (!current) {
-    byId("cardSelected").innerHTML = "";
-    return;
-  }
-  const statements = (dashboardData?.statementPayments || []).filter(item => item.cardId === current.cardId).map(normalizedPaymentItem);
-  const total = statements.reduce((sum,item) => sum+item.totalAmount, 0);
-  const paid = statements.reduce((sum,item) => sum+item.paidAmount, 0);
-  const remaining = statements.reduce((sum,item) => sum+item.remainingAmount, 0);
-  const recent = statements.sort((a,b) => String(b.closingDate || b.dueDate).localeCompare(String(a.closingDate || a.dueDate)))[0];
-  const limit = Number(current.creditLimit) || 0;
-  const installmentsForCard = installments.filter(item => item.cardId === current.cardId);
-  const monthlyInstallments = installmentsForCard.filter(item => item.dueMonth === activeYearMonth()).sort((a,b) => String(b.purchaseDate).localeCompare(String(a.purchaseDate)));
-  const openCount = installmentsForCard.filter(item => item.dueMonth >= activeYearMonth()).length;
-  const ratio = limit ? total / limit : total ? paid / total : 0;
-  byId("cardSelected").innerHTML = `<section class="sheet-card selected-card-detail"><div class="sheet-hdr"><h2 class="sheet-title">${esc(current.issuer || current.brand || "Tarjeta")} <span>•••• ${esc(current.last4 || "—")}</span></h2><button class="mini-btn" type="button" data-ui-action="edit-card" data-value="${esc(current.cardId)}">Editar</button></div>
-      <div class="card-detail-grid">
-        <div><div class="kpi-label">Consumo del resumen</div><div class="kpi-val">${esc(displayMoney(total))}</div>
-        ${statements.length || limit ? `<progress class="goal-progress" value="${Math.min(100, Math.max(0, ratio * 100))}" max="100" aria-label="${limit ? "Uso del límite" : "Pagado del resumen"}"></progress><div class="sheet-sub">${limit ? `${percentage.format(ratio)} del límite de ${esc(displayMoney(limit))}` : `${percentage.format(ratio)} pagado`}</div>` : '<div class="sheet-sub">Sin resumen para este período.</div>'}</div>
-        <div><div class="kpi-label">${limit ? "Disponible según resumen" : "Pendiente de pago"}</div><strong>${esc(displayMoney(limit ? Math.max(0, limit - total) : remaining))}</strong></div>
-        <div>${uiIcon("calendar")}<div class="kpi-label">Fecha de cierre</div><strong>${esc(recent?.closingDate ? displayDate(recent.closingDate) : `Día ${current.closeDay}`)}</strong></div>
-        <div>${uiIcon("calendar")}<div class="kpi-label">Vencimiento</div><strong>${esc(recent?.dueDate ? displayDate(recent.dueDate) : `Día ${current.dueDay}`)}</strong></div>
-      </div>
-      <button class="card-installments-link" type="button" data-ui-action="view-card-installments" data-value="${esc(current.cardId)}">${uiIcon("budget")}<span>Cuotas desde este mes</span><strong>${openCount}</strong>${uiIcon("right")}</button></section>`;
-  byId("cardConsumptionList").innerHTML = monthlyInstallments.length ? monthlyInstallments.map(item => `<div class="mini-row">${uiIcon("cart")}<span class="row-main"><strong>${esc(item.merchant)}</strong><small>${esc(displayDate(item.purchaseDate))} · Cuota ${item.installmentNumber} de ${item.installmentTotal}</small></span><strong>${esc(displayMoney(item.amount,item.currency))}</strong></div>`).join("") : '<div class="empty-card"><p>No hay cuotas registradas en este período.</p></div>';
+  if (currentPanel === "cardsPanel") window.cardWorkspace?.render();
 }
 
 function dueEntries() {
@@ -451,17 +418,6 @@ function handleDashboardClick(event) {
   const {uiAction:action,value}=button.dataset;
   switch(action) {
     case "edit-movement": openEditModal(value); break;
-    case "select-card":
-      selectedCardId=value;
-      renderCards();
-      Array.from(byId("cardsList").children).find(card=>card.dataset.value===value)?.focus();
-      break;
-    case "edit-card": showEditor("cardEditor","cardIssuer"); editCard(value); break;
-    case "view-card-installments":
-      openPanel("installmentsPanel");
-      setVal("installmentCardFilter",value);
-      renderInstallments();
-      break;
     case "due-filter": selectedDueGroup=value; renderAccountsPayable(); break;
     case "due-date": chooseDueDate(value); break;
     case "pay-statement": openStatementPayment(value); break;

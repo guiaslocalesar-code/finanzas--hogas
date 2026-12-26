@@ -6,6 +6,11 @@ import { z } from "zod";
 import { createSessionToken, SESSION_COOKIE_NAME, sessionMaxAgeSeconds, verifySessionToken } from "./lib/auth";
 import { runParserSmokeTests } from "./lib/pdf-statements";
 import {
+  cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
+  cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
+  importCardLedger, matchCardLine, parseCardInput, reconcileCardLine, updateCardLedger
+} from "./lib/card-ledger";
+import {
   bootstrapDefaultUsers,
   createAccountPayable,
   createAppUser,
@@ -19,7 +24,6 @@ import {
   debugUploadCardStatementPdf,
   deleteCard,
   duplicateBudgetsFromMonth,
-  getCardsDashboard,
   getCardStatement,
   getCardStatementDetail,
   getBrandingSettings,
@@ -37,7 +41,6 @@ import {
   listInstallments,
   listPersonalGoals,
   payAccountPayable,
-  registerCardStatementPayment,
   registerReimbursementPayment,
   summarizeBudgets,
   uploadCardStatementPdf,
@@ -88,11 +91,15 @@ import {
 
 const app = new Hono<{ Bindings: Env; Variables: { sessionUser: SessionUser } }>();
 
+function cardWriteEnv(c: Context<{ Bindings: Env; Variables: { sessionUser: SessionUser } }>): Env {
+  return { ...c.env, cardAuditActor: "app:" + c.get("sessionUser").userId };
+}
+
 app.get("/", async (c) => {
   return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
 });
 
-app.on("GET", ["/finanzas.css", "/finanzas.js", "/brand-pedidosya.jpg", "/brand-uber.jpg"], (c) => c.env.ASSETS.fetch(c.req.raw));
+app.on("GET", ["/finanzas.css", "/finanzas.js", "/tarjetas.js", "/tarjetas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg"], (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.get("/health", (c) => {
   return c.json({ ok: true });
@@ -267,7 +274,7 @@ app.get("/api/overview", async (c) => {
   const transactions = listTransactions(env);
   const [movements, dashboard, assignees, accountsPayable, budgetSummary] = await Promise.all([
     transactions,
-    getCardsDashboard(env, month),
+    getLedgerDashboard(env, month),
     listActiveAssignees(env),
     listAccountsPayable(env),
     transactions.then((items) => summarizeBudgets(env, items, month))
@@ -399,6 +406,31 @@ app.get("/api/cards", async (c) => {
   return c.json(cards);
 });
 
+app.get("/api/cards/workspace", async (c) => {
+  const { period, cards } = parseCardInput(z.object({ period: cardMonth.optional(), cards: z.array(cardRef).max(100).optional() }),
+    { period: c.req.query("period"), cards: c.req.queries("card") });
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await getCardWorkspace(c.env, { cardIds: cards, anchor: period }));
+});
+
+app.post("/api/cards/workspace/import", async (c) => c.json(await importCardLedger(cardWriteEnv(c),
+  parseCardInput(z.object(cardImportInput), await safeJson(c)))));
+
+app.patch("/api/cards/workspace/statement", async (c) => c.json(await updateCardLedger(cardWriteEnv(c),
+  parseCardInput(cardUpdateInput, await safeJson(c)))));
+
+app.patch("/api/cards/workspace/entry", async (c) => c.json(await classifyCardLine(cardWriteEnv(c),
+  parseCardInput(cardClassificationInput, await safeJson(c)))));
+
+app.get("/api/cards/workspace/matches/:id", async (c) => c.json(await matchCardLine(c.env,
+  parseCardInput(cardRef, c.req.param("id")))));
+
+app.post("/api/cards/workspace/reconcile", async (c) => c.json(await reconcileCardLine(cardWriteEnv(c),
+  parseCardInput(cardLinkInput, await safeJson(c)))));
+
+app.post("/api/cards/workspace/payment", async (c) => c.json(await confirmCardPayment(cardWriteEnv(c),
+  parseCardInput(cardPaymentInput, await safeJson(c)))));
+
 app.post("/api/cards", async (c) => {
   const payload = await safeJson(c);
 
@@ -411,7 +443,8 @@ app.post("/api/cards", async (c) => {
     return c.json({ error: cardInput.error }, 400);
   }
 
-  const card = await createCard(c.env, cardInput.value);
+  const requestId = parseCardInput(cardRequestId.optional(), payload.requestId);
+  const card = await createCard(c.env, cardInput.value, requestId);
   return c.json(card, 201);
 });
 
@@ -547,47 +580,14 @@ app.post("/api/card-statements/pay", async (c) => {
     return c.json({ error: "Invalid JSON body." }, 400);
   }
 
-  const summaryId = stringField(payload.summaryId);
-  const amount = parseAmount(payload.amount);
+  const id = stringField(payload.summaryId);
   const paymentDate = dateField(payload.paymentDate) || new Date().toISOString().slice(0, 10);
-
-  if (!summaryId) {
-    return c.json({ error: 'Field "summaryId" is required.' }, 400);
-  }
-
-  if (amount === null || amount <= 0) {
-    return c.json({ error: 'Field "amount" must be a valid number greater than zero.' }, 400);
-  }
-
-  const summary = await registerCardStatementPayment(c.env, { summaryId, amount });
-
-  if (!summary) {
-    return c.json({ error: "Statement not found." }, 404);
-  }
-
-  const createExpense = payload.createTransaction !== false;
-  let transaction = null;
-  let warning = null;
-
-  if (createExpense) {
-    try {
-      transaction = await createTransaction(c.env, {
-        id: Date.now().toString(),
-        type: "expense",
-        amount,
-        category: "Tarjetas",
-        description: `Pago tarjeta ${summary.issuer || summary.bank || summary.summaryId}`,
-        date: paymentDate,
-        dueDate: "",
-        createdAt: new Date().toISOString()
-      });
-    } catch (error) {
-      warning = "El pago quedó registrado, pero no se pudo crear el egreso automático.";
-      console.error("[card-statements/pay] transaction-create-failed", error);
-    }
-  }
-
-  return c.json({ ok: true, summary, transaction, warning });
+  const amount = parseAmount(payload.amount);
+  const currency = stringField(payload.currency) || "ARS";
+  const requestId = payload.requestId ?? `legacy-payment:${id}:${paymentDate}:${currency}:${amount}`.slice(0, 128);
+  return c.json(await confirmCardPayment(cardWriteEnv(c), parseCardInput(cardPaymentInput, {
+    id, requestId, amount, date: paymentDate, currency
+  })));
 });
 
 app.post("/debug/card-statements/upload-test", async (c) => {
@@ -825,7 +825,7 @@ app.post("/api/reimbursements/register-payment", async (c) => {
 });
 
 app.get("/api/cards/dashboard", async (c) => {
-  const dashboard = await getCardsDashboard(c.env, normalizeYearMonthQuery(c.req.query("yearMonth")));
+  const dashboard = await getLedgerDashboard(c.env, normalizeYearMonthQuery(c.req.query("yearMonth")));
   return c.json(dashboard);
 });
 
@@ -1146,7 +1146,7 @@ app.onError((error, c) => {
       error: appError.message,
       details: appError.details ?? null
     },
-    { status: appError.status as 400 | 404 | 429 | 500 }
+    { status: appError.status as 400 | 404 | 409 | 429 | 500 }
   );
 });
 
@@ -1253,12 +1253,17 @@ function validateCardPayload(
   if (!partial && !stringField(payload.holder)) {
     return { ok: false, error: 'Field "holder" is required.' };
   }
+  const last4 = stringField(payload.last4);
+  if (last4 && !/^\d{4}$/.test(last4)) return { ok: false, error: "Ingresá únicamente los últimos cuatro dígitos." };
 
   const value: Record<string, unknown> = {};
   setIfPresent(value, payload, "issuer", stringField);
   setIfPresent(value, payload, "brand", stringField);
   setIfPresent(value, payload, "bank", stringField);
   setIfPresent(value, payload, "holder", stringField);
+  const cardType = stringField(payload.cardType);
+  if (cardType && !["credit", "debit", "prepaid"].includes(cardType)) return { ok: false, error: "El tipo de tarjeta debe ser crédito, débito o prepaga." };
+  if ("cardType" in payload) value.cardType = cardType;
   setIfPresent(value, payload, "last4", stringField);
   setIfPresent(value, payload, "closeDay", numericField);
   setIfPresent(value, payload, "dueDay", numericField);

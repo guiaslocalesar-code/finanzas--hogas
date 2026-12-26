@@ -23,7 +23,8 @@ export const CARD_HEADERS = [
   "dueDay",
   "active",
   "createdAt",
-  "creditLimit"
+  "creditLimit",
+  "cardType"
 ] as const;
 
 export const CARD_SUMMARY_SHEET_NAME = "ResumenesTarjeta";
@@ -190,6 +191,7 @@ export interface Env {
   GEMINI_API_KEY?: string;
   SESSION_SECRET?: string;
   DOT_API_TOKEN?: string;
+  cardAuditActor?: string;
   ASSETS: AssetFetcher;
 }
 
@@ -271,6 +273,7 @@ export interface CardRecord extends Record<string, string | number | boolean> {
   closeDay: number;
   dueDay: number;
   creditLimit: number;
+  cardType: string;
   active: boolean;
   createdAt: string;
 }

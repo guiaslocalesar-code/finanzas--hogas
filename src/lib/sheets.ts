@@ -167,6 +167,98 @@ function validateAgentRetry(record: TransactionRecord, input: CreateTransactionI
   return record;
 }
 
+const MOVEMENT_AUDIT_SHEET = "AuditoriaMovimientos";
+
+export async function updateAgentTransactionAudited(env: Env, patch: UpdateTransactionInput, requestId: string) {
+  const snapshot = await getSheetSnapshot(env);
+  const match = findRowById(snapshot, patch.id);
+  if (!match) return null;
+  const current = rowToTransaction(snapshot.headers, match.row);
+  const changes = { ...patch };
+  delete (changes as Partial<UpdateTransactionInput>).id;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("finanzas-hogar:movement-edit:" + requestId));
+  const auditId = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const metadataId = (new DataView(digest).getUint32(0) & 0x7fffffff) || 1;
+  const serialized = JSON.stringify(changes);
+  const replay = async () => {
+    let rows: string[][];
+    try {
+      const range = encodeURIComponent(MOVEMENT_AUDIT_SHEET + "!A:F");
+      rows = ((await (await sheetsRequest(env, "/values/" + range, "sheet-read")).json()) as GoogleValuesResponse).values ?? [];
+    } catch (error) {
+      if (isMissingSheetRange(error)) return null;
+      throw error;
+    }
+    const row = rows.find((value) => value[0] === auditId);
+    if (!row) return null;
+    if (row[1] !== patch.id || row[4] !== serialized) {
+      throw new AppError("validate", "El identificador de edición ya se usó con otros datos.", undefined, 409);
+    }
+    return { movement: JSON.parse(row[5]) as TransactionRecord, auditId, applied: false };
+  };
+
+  const saved = await replay();
+  if (saved) return saved;
+  const effective = Object.entries(changes).filter(([field,value]) => value !== current[field]);
+  if (!effective.length) return { movement: current, auditId: null, applied: false };
+  const [sheetId, auditSheetId] = await Promise.all([getSheetId(env), getMovementAuditSheet(env)]);
+  const updated = { ...current, ...changes };
+  const before = Object.fromEntries(effective.map(([field]) => [field, current[field]]));
+  const edits = effective.map(([field, value]) => {
+    const columnIndex = snapshot.headers.indexOf(field);
+    if (columnIndex < 0) throw new AppError("validate", "La columna " + field + " no está disponible.", undefined, 400);
+    return { updateCells: { start: { sheetId, rowIndex: match.index + 1, columnIndex },
+      fields: "userEnteredValue", rows: [{ values: [{ userEnteredValue:
+        typeof value === "number" ? { numberValue: value } : { stringValue: value } }] }]
+    } };
+  });
+  const log = [auditId, patch.id, new Date().toISOString(), JSON.stringify(before), serialized, JSON.stringify(updated)];
+  try {
+    await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST", body: JSON.stringify({ requests: [
+      { createDeveloperMetadata: { developerMetadata: { metadataId, metadataKey: "finanzas_hogar_movement_edit",
+        metadataValue: auditId, location: { spreadsheet: true }, visibility: "PROJECT" } } },
+      ...edits,
+      { appendCells: { sheetId: auditSheetId, fields: "userEnteredValue",
+        rows: [{ values: log.map((stringValue) => ({ userEnteredValue: { stringValue } })) }] } }
+    ] }) });
+  } catch (error) {
+    const prior = await replay();
+    if (prior) return prior;
+    throw error;
+  }
+  return { movement: updated, auditId, applied: true };
+}
+
+async function getMovementAuditSheet(env: Env): Promise<number> {
+  const find = async () => {
+    const response = await sheetsRequest(env, "?fields=" + encodeURIComponent("sheets(properties(sheetId,title))"), "sheet-read");
+    const data = await response.json() as GoogleSpreadsheetResponse;
+    return data.sheets?.find((sheet) => sheet.properties?.title === MOVEMENT_AUDIT_SHEET)?.properties?.sheetId;
+  };
+  let id = await find();
+  if (id === undefined) {
+    try {
+      await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST",
+        body: JSON.stringify({ requests: [{ addSheet: { properties: { title: MOVEMENT_AUDIT_SHEET, gridProperties: { frozenRowCount: 1 } } } }] })
+      });
+    } catch (error) {
+      if (!(error instanceof AppError) || !error.details?.startsWith("status=400")) throw error;
+    }
+    id = await find();
+  }
+  if (id === undefined) throw new AppError("sheet-write", "No se pudo iniciar la auditoría de movimientos.");
+  const range = encodeURIComponent(MOVEMENT_AUDIT_SHEET + "!A1:F1");
+  const response = await sheetsRequest(env, "/values/" + range, "sheet-read");
+  const headers = (await response.json() as GoogleValuesResponse).values?.[0];
+  if (!headers?.length) {
+    await sheetsRequest(env, "/values/" + range + "?valueInputOption=RAW", "sheet-write", {
+      method: "PUT", body: JSON.stringify({ values: [["auditId", "movementId", "updatedAt", "before", "request", "after"]] })
+    });
+  }
+  return id;
+}
+
+
 export async function updateTransaction(
   env: Env,
   patch: UpdateTransactionInput

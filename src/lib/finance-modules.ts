@@ -141,10 +141,11 @@ export async function getCard(env: Env, cardId: string): Promise<CardRecord | nu
   return getCardById(env, cardId);
 }
 
-export async function createCard(env: Env, input: Record<string, unknown>): Promise<CardRecord> {
+export async function createCard(env: Env, input: Record<string, unknown>, requestId?: string): Promise<CardRecord> {
   const snapshot = await readModuleSheet(env, CARD_SHEET_NAME, CARD_HEADERS);
+  const key = requestId ? await cardWriteKey(`card:${requestId}`) : null;
   const record: CardRecord = {
-    cardId: generateId("card"),
+    cardId: key ? `card-${key.id}` : generateId("card"),
     issuer: stringValue(input.issuer),
     brand: stringValue(input.brand),
     bank: stringValue(input.bank),
@@ -153,12 +154,36 @@ export async function createCard(env: Env, input: Record<string, unknown>): Prom
     closeDay: boundedDay(input.closeDay),
     dueDay: boundedDay(input.dueDay),
     creditLimit: numberValue(input.creditLimit),
+    cardType: stringValue(input.cardType),
     active: booleanValue(input.active, true),
     createdAt: new Date().toISOString()
   };
 
-  await appendRow(env, CARD_SHEET_NAME, snapshot.headers, record);
-  return record;
+  if (!key) {
+    await appendRow(env, CARD_SHEET_NAME, snapshot.headers, record);
+    return record;
+  }
+  const prior = findRowByKey(snapshot, "cardId", record.cardId);
+  if (!prior) {
+    try {
+      await appendUniqueCardRows(env, CARD_SHEET_NAME, snapshot.headers, key, [record]);
+      return record;
+    } catch (error) {
+      invalidateSheetCaches(env, CARD_SHEET_NAME);
+      const existing = await getCardById(env, record.cardId);
+      if (!existing) throw error;
+      return checkCardReplay(record, existing);
+    }
+  }
+  return checkCardReplay(record, rowToCard(snapshot.headers, prior.row));
+}
+
+function checkCardReplay(record: CardRecord, existing: CardRecord): CardRecord {
+  if (["issuer", "brand", "bank", "holder", "last4", "cardType", "closeDay", "dueDay", "creditLimit", "active"]
+    .some((key) => existing[key] !== record[key])) {
+    throw new AppError("validate", "El identificador de operación ya pertenece a otra tarjeta.", undefined, 409);
+  }
+  return existing;
 }
 
 export async function updateCard(env: Env, input: Record<string, unknown>): Promise<CardRecord | null> {
@@ -181,6 +206,7 @@ export async function updateCard(env: Env, input: Record<string, unknown>): Prom
     closeDay: "closeDay" in input ? boundedDay(input.closeDay) : current.closeDay,
     dueDay: "dueDay" in input ? boundedDay(input.dueDay) : current.dueDay,
     creditLimit: "creditLimit" in input ? numberValue(input.creditLimit) : current.creditLimit,
+    cardType: "cardType" in input ? stringValue(input.cardType) : current.cardType,
     active: "active" in input ? booleanValue(input.active, current.active) : current.active
   };
 
@@ -2033,6 +2059,66 @@ function invalidateSpreadsheetSheetList(env: Env): void {
   spreadsheetSheetsCache.delete(spreadsheetCacheKey(env));
 }
 
+const CARD_LEDGER = { sheetName: "OperacionesTarjeta", headers: ["eventId", "part", "payload", "recordedAt", "actor"] };
+
+export async function readCardLedgerEvents(env: Env, fresh = false): Promise<Map<string, string[]>> {
+  if (fresh) invalidateSheetCaches(env, CARD_LEDGER.sheetName);
+  const snapshot = await readModuleSheet(env, CARD_LEDGER.sheetName, CARD_LEDGER.headers);
+  const events = new Map<string, string[]>();
+  for (const row of snapshot.rows) {
+    const { eventId, part, payload } = rowToObject(snapshot.headers, row);
+    if (!eventId || !payload) continue;
+    const entries = events.get(eventId) ?? [];
+    entries[Number(part)] = payload;
+    events.set(eventId, entries);
+  }
+  return events;
+}
+
+export async function appendCardLedgerEvent(env: Env, requestId: string, parts: string[]): Promise<boolean> {
+  const snapshot = await readModuleSheet(env, CARD_LEDGER.sheetName, CARD_LEDGER.headers);
+  const recordedAt = new Date().toISOString();
+  try {
+    await appendUniqueCardRows(env, CARD_LEDGER.sheetName, snapshot.headers, await cardWriteKey(`ledger:${requestId}`),
+      parts.map((payload, part) => ({ eventId: requestId, part, payload, recordedAt, actor: env.cardAuditActor ?? "app" })));
+  } catch (error) {
+    const prior = (await readCardLedgerEvents(env, true)).get(requestId);
+    if (!prior) throw error;
+    if (JSON.stringify(prior) !== JSON.stringify(parts)) {
+      throw new AppError("validate", "El identificador de operación ya se usó con otros datos.", undefined, 409);
+    }
+    return false;
+  }
+  return true;
+}
+
+async function cardWriteKey(requestId: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`finanzas-hogar:${requestId}`));
+  return {
+    id: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    metadataId: (new DataView(digest).getUint32(0) & 0x7fffffff) || 1
+  };
+}
+
+async function appendUniqueCardRows(env: Env, sheetName: string, headers: string[],
+  key: { id: string; metadataId: number }, records: Array<Record<string, string | number | boolean>>
+): Promise<void> {
+  const sheetId = await getSheetIdByName(env, sheetName);
+  const rows = records.map((record) => ({ values: buildRowValues(headers, record)
+    .map((stringValue) => ({ userEnteredValue: { stringValue } })) }));
+  await sheetsRequest(env, ":batchUpdate", "sheet-write", {
+    method: "POST",
+    body: JSON.stringify({ requests: [
+      { createDeveloperMetadata: { developerMetadata: {
+        metadataId: key.metadataId, metadataKey: "finanzas_hogar_card_event", metadataValue: key.id,
+        location: { spreadsheet: true }, visibility: "PROJECT"
+      } } },
+      { appendCells: { sheetId, fields: "userEnteredValue", rows } }
+    ] })
+  });
+  invalidateSheetCaches(env, sheetName);
+}
+
 async function ensureModuleSheet(env: Env, config: ModuleSheetConfig): Promise<ModuleSheetSetupStatus> {
   const key = sheetCacheKey(env, config.sheetName);
 
@@ -2688,6 +2774,7 @@ function rowToCard(headers: string[], row: string[]): CardRecord {
     closeDay: numberValue(record.closeDay),
     dueDay: numberValue(record.dueDay),
     creditLimit: numberValue(record.creditLimit),
+    cardType: stringValue(record.cardType),
     active: booleanValue(record.active, true),
     createdAt: stringValue(record.createdAt)
   };

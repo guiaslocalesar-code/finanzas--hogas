@@ -37,7 +37,25 @@ url = "https://<dominio-del-worker>/mcp"
 bearer_token_env_var = "FINANZAS_HOGAS_MCP_TOKEN"
 ```
 
-El agente puede listar personas activas, consultar movimientos por mes, registrar ingresos o gastos y asignar un movimiento existente. Cada alta exige una `solicitudId` estable que el cliente reutiliza al reintentar. El Worker escribe el marcador de la solicitud y el movimiento en una operación atómica en Sheets, para que una respuesta perdida no genere un duplicado. Un mismo ID con datos distintos devuelve un error.
+El agente puede listar personas, consultar y registrar movimientos, asignarlos y corregir importe, fecha o categoría con `actualizar_movimiento`. Cada alta o corrección recibe una `solicitudId` estable. Los reintentos deben conservar ese ID y los datos originales. Las correcciones registran el valor anterior y el nuevo en `AuditoriaMovimientos`.
+
+### Tarjetas y resúmenes desde MCP
+
+| Herramienta | Operación |
+|---|---|
+| `listar_tarjetas`, `crear_tarjeta` | Consultar o crear tarjetas por alias, entidad, tipo, titular y últimos cuatro dígitos. |
+| `consultar_resumenes`, `registrar_resumen`, `actualizar_resumen_tarjeta` | Consultar y registrar el resumen por tarjeta y mes de vencimiento, con saldos, mínimo y ajustes por moneda. |
+| `importar_resumen_tarjeta` | Previsualizar o importar un archivo PDF en `pdfBase64`, CSV en `csv` o filas estructuradas en `entries`. |
+| `registrar_consumos_resumen`, `actualizar_consumo` | Registrar lotes, distribuir importes y vincular operaciones al movimiento existente. |
+| `buscar_movimientos_para_conciliar` | Sugerir movimientos compatibles antes de confirmar un vínculo. |
+| `consultar_cuotas`, `proyectar_tarjetas` | Ver compras financiadas, cuotas pendientes, detalle histórico y baja mensual del compromiso por tarjeta, titular y clasificación. |
+| `registrar_pago_resumen` | Confirmar pagos totales o parciales y registrar devoluciones. El saldo bancario se mantiene separado de los gastos. |
+
+Usá el `cardId` provisto por `listar_tarjetas` y el período `AAAA-MM` del vencimiento. Cada escritura usa `requestId`, cada consumo debería tener su propia `reference` y las cuotas de una misma compra deberían conservar `planReference` entre meses. Las operaciones y su auditoría se guardan de forma aditiva en `OperacionesTarjeta`. Un resumen con detalle incompleto queda marcado como parcial y sus diferencias se muestran para conciliación.
+
+Para PDF revisá `previewOnly: true` antes de guardar. La extracción puede requerir revisión según el banco y la calidad del archivo. CSV admite coma, punto y coma o tabulador. Las columnas obligatorias son `comercio` e `importe`. También admite `fecha`, `titulo`, `moneda`, `tipo`, `cuota`, `cuotas`, `referencia`, `plan_id`, `vencimiento`, `cierre`, `total_resumen` y `pago_minimo`. Las monedas se muestran por separado. Un pago de tarjeta, saldo anterior o transferencia no crea un movimiento de gasto. El campo `link` de `actualizar_consumo` vincula una operación al ID de un movimiento compatible que ya existe.
+
+El frontend consulta `GET /api/cards/workspace`. Las escrituras autenticadas se realizan en `/api/cards/workspace/import`, `/statement`, `/entry`, `/reconcile` y `/payment` bajo ese prefijo. La búsqueda de candidatos usa `GET /api/cards/workspace/matches/:id`. Los diseños de flujo, clasificación y proyección comparten la misma lógica de negocio con el MCP.
 
 Esta configuración es para clientes privados con soporte de token Bearer. Un cliente que solo admita OAuth requiere configurar un proveedor de OAuth. La clave no se comparte en el repositorio, la planilla ni los mensajes al agente.
 

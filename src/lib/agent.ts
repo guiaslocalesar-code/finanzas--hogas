@@ -2,8 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import { getAppUserById, listActiveAssignees } from "./finance-modules";
-import { createAgentTransaction, listTransactions, updateTransaction } from "./sheets";
+import { createAgentTransaction, listTransactions, updateAgentTransactionAudited, updateTransaction } from "./sheets";
 import { type Env } from "./types";
+import { registerCardTools } from "./card-agent";
 
 function result(data: Record<string, unknown>) {
   return {
@@ -20,6 +21,7 @@ async function validateAssignee(env: Env, id: string): Promise<void> {
 
 export async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
   const server = new McpServer({ name: "finanzas-hogas", version: "1.0.0" });
+  registerCardTools(server, { ...env, cardAuditActor: "mcp:dot" });
 
   server.registerTool("listar_personas", {
     description: "Lista las personas activas y sus IDs para asignar movimientos del hogar.",
@@ -85,6 +87,23 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
     const movement = await updateTransaction(env, { id: movimientoId, assignedUserId: personaId });
     if (!movement) throw new Error("No encontré ese movimiento.");
     return result({ id: movement.id, personaId: movement.assignedUserId });
+  });
+
+  server.registerTool("actualizar_movimiento", {
+    description: "Corrige el importe, fecha o categoría de un movimiento existente y guarda auditoría. Verificá el ID con consultar_movimientos y reutilizá solicitudId en reintentos.",
+    inputSchema: {
+      solicitudId: z.string().trim().min(8).max(128), movimientoId: z.string().trim().min(1).max(128),
+      monto: z.number().finite().min(0.01).max(1e12).optional(),
+      fecha: z.iso.date().optional(), categoria: z.string().trim().min(1).max(100).optional()
+    }, annotations: { destructiveHint: false, idempotentHint: true }
+  }, async ({ solicitudId, movimientoId, monto, fecha, categoria }) => {
+    const patch = { id: movimientoId, ...(monto !== undefined ? { amount: Math.round(monto * 100) / 100 } : {}),
+      ...(fecha !== undefined ? { date: fecha } : {}), ...(categoria !== undefined ? { category: categoria } : {}) };
+    if (Object.keys(patch).length === 1) throw new Error("Ingresá el importe, la fecha o la categoría que querés corregir.");
+    const updated = await updateAgentTransactionAudited(env, patch, solicitudId);
+    if (!updated) throw new Error("No encontré ese movimiento.");
+    const { movement, auditId, applied } = updated;
+    return result({ id: movement.id, monto: movement.amount, fecha: movement.date, categoria: movement.category, auditId, aplicado: applied });
   });
 
   const transport = new WebStandardStreamableHTTPServerTransport({
