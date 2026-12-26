@@ -2,12 +2,14 @@ import { getGoogleAccessToken } from "./google-auth";
 import {
   AppError,
   DEFAULT_HEADERS,
+  isPaymentMethod,
   SHEET_NAME,
   type DebugSheetsResult,
   type CreateTransactionInput,
   type Env,
   type GoogleSpreadsheetResponse,
   type GoogleValuesResponse,
+  type MovementPayment,
   type SheetSnapshot,
   type TransactionRecord,
   type UpdateTransactionInput
@@ -160,6 +162,8 @@ export async function createAgentTransaction(
 function validateAgentRetry(record: TransactionRecord, input: CreateTransactionInput): TransactionRecord {
   if (record.type !== input.type || record.amount !== input.amount || record.category !== input.category ||
       (input.title !== undefined && record.title !== input.title) ||
+      (input.paymentMethod !== undefined && record.paymentMethod !== input.paymentMethod) ||
+      (input.paymentCardId !== undefined && record.paymentCardId !== input.paymentCardId) ||
       record.description !== input.description || record.date !== input.date || record.dueDate !== input.dueDate ||
       record.assignedUserId !== (input.assignedUserId ?? "")) {
     throw new AppError("validate", "Este identificador ya se usó para otro movimiento o el movimiento fue editado.", undefined, 409);
@@ -201,11 +205,13 @@ export async function updateAgentTransactionAudited(env: Env, patch: UpdateTrans
   if (saved) return saved;
   const effective = Object.entries(changes).filter(([field,value]) => value !== current[field]);
   if (!effective.length) return { movement: current, auditId: null, applied: false };
-  const [sheetId, auditSheetId] = await Promise.all([getSheetId(env), getMovementAuditSheet(env)]);
+  const [sheetId, auditSheetId, headers] = await Promise.all([
+    getSheetId(env), getMovementAuditSheet(env), transactionWriteHeaders(env, snapshot.headers, patch)
+  ]);
   const updated = { ...current, ...changes };
   const before = Object.fromEntries(effective.map(([field]) => [field, current[field]]));
   const edits = effective.map(([field, value]) => {
-    const columnIndex = snapshot.headers.indexOf(field);
+    const columnIndex = headers.indexOf(field);
     if (columnIndex < 0) throw new AppError("validate", "La columna " + field + " no está disponible.", undefined, 400);
     return { updateCells: { start: { sheetId, rowIndex: match.index + 1, columnIndex },
       fields: "userEnteredValue", rows: [{ values: [{ userEnteredValue:
@@ -296,9 +302,10 @@ export async function updateTransaction(
   return rowToTransaction(headers, updatedRowValues);
 }
 
-async function transactionWriteHeaders(env: Env, headers: string[], input: { assignedUserId?: string; title?: string }): Promise<string[]> {
-  if (!input.assignedUserId && !input.title) return headers;
-  const missing = [ASSIGNEE_HEADER, "title"].filter((header) => !headers.includes(header));
+async function transactionWriteHeaders(env: Env, headers: string[], input: Partial<MovementPayment> & { assignedUserId?: string; title?: string }): Promise<string[]> {
+  if (!input.assignedUserId && !input.title && !input.paymentMethod) return headers;
+  const optional = input.paymentMethod ? [ASSIGNEE_HEADER, "title", "paymentMethod", "paymentCardId"] : [ASSIGNEE_HEADER, "title"];
+  const missing = optional.filter((header) => !headers.includes(header));
   for (const [index, header] of missing.entries()) await appendHeader(env, headers.length + index + 1, header);
   return [...headers, ...missing];
 }
@@ -611,7 +618,9 @@ function rowToTransaction(headers: string[], row: string[]): TransactionRecord {
     date: stringValue(record.date),
     createdAt: stringValue(record.createdAt),
     dueDate: stringValue(record.dueDate),
-    assignedUserId: stringValue(record.assignedUserId)
+    assignedUserId: stringValue(record.assignedUserId),
+    paymentMethod: isPaymentMethod(record.paymentMethod) ? record.paymentMethod : "",
+    paymentCardId: stringValue(record.paymentCardId)
   };
 }
 

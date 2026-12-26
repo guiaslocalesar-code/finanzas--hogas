@@ -39,6 +39,8 @@ bearer_token_env_var = "FINANZAS_HOGAS_MCP_TOKEN"
 
 El agente puede listar personas, consultar y registrar movimientos, asignarlos y corregir importe, fecha o categoría con `actualizar_movimiento`. Cada alta o corrección recibe una `solicitudId` estable. Los reintentos deben conservar ese ID y los datos originales. Las correcciones registran el valor anterior y el nuevo en `AuditoriaMovimientos`.
 
+Los movimientos pueden guardar `paymentMethod` y `paymentCardId` en las columnas opcionales de `Transacciones`. En MCP son `medioPago` y `tarjetaId`. Los medios admitidos son `cash`, `transfer`, `mercado_pago`, `credit_card`, `debit_card`, `prepaid_card` y `other`. El saldo o pago del resumen se muestra a partir de la conciliación con un consumo bancario. Elegir la tarjeta como medio de pago no registra un pago del resumen.
+
 ### Tarjetas y resúmenes desde MCP
 
 | Herramienta | Operación |

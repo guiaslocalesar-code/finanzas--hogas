@@ -3,7 +3,7 @@
   const endpoint = "/api/cards/workspace";
   const monthLabel = new Intl.DateTimeFormat("es-AR", { month:"long", year:"numeric" });
   const monthShort = new Intl.DateTimeFormat("es-AR", { month:"short", year:"2-digit" });
-  const paymentLabels = { paid: "Pagado", unpaid: "Pendiente", unconfirmed: "Pago sin confirmar" };
+  const paymentLabels = { paid: "Pago confirmado", unpaid: "Pendiente en el resumen", unconfirmed: "Pago del resumen sin confirmar" };
   const types = { purchase:"Consumo", interest:"Intereses", loan:"Préstamo", refinancing:"Refinanciación",
     recurring:"Recurrente", refund:"Devolución", payment:"Pago", transfer:"Transferencia", balance:"Saldo anterior", fee:"Comisiones e impuestos" };
   const roles = { home:"Hogar", guias:"Guías Locales", business:"Otra empresa", pending:"Pendiente de clasificar" };
@@ -23,8 +23,22 @@
   document.body.append(drawer);
   drawer.addEventListener("click", (event) => { if (event.target === drawer && !drawer.querySelector("[aria-busy=true]")) drawer.close(); });
   drawer.addEventListener("cancel", (event) => { if (drawer.querySelector("[aria-busy=true]")) event.preventDefault(); });
+  const bankPopup = document.createElement("div");
+  bankPopup.id = "cardBankPopup";
+  bankPopup.className = "card-bank-popup";
+  bankPopup.setAttribute("popover", "auto");
+  bankPopup.setAttribute("role", "dialog");
+  bankPopup.setAttribute("aria-labelledby", "cardBankTitle");
+  let bankTrigger = null;
+  bankPopup.addEventListener("beforetoggle", (event) => {
+    if (event.newState === "closed") {
+      bankTrigger?.setAttribute("aria-expanded", "false");
+      bankTrigger = null;
+    }
+  });
 
   function reset() {
+    closeBankPopup();
     state = initial();
     drawer.close();
     root.replaceChildren();
@@ -51,6 +65,7 @@
       render(true);
     }).catch((error) => {
       if (state === working && currentUser?.userId === owner) {
+        closeBankPopup();
         root.innerHTML = `<div class="empty-card"><p>${esc(error.message)}</p><button class="mini-btn" data-card-action="refresh">Volver a cargar</button></div>`;
       }
       throw error;
@@ -117,7 +132,11 @@
     return `<button type="button" class="cards-chip${active?" is-active":""}" aria-pressed="${active}" data-card-action="${action}" data-value="${esc(value)}">${text}</button>`;
   }
 
-  function selector() {
+  function bankButton(card) {
+    return `<button type="button" class="card-bank-trigger" data-card-action="bank-summary" data-value="${esc(card.cardId)}" aria-label="Resumen bancario de ${esc(cardName(card))}" aria-controls="cardBankPopup" aria-haspopup="dialog" aria-expanded="false">${uiIcon("reports")} Resumen</button>`;
+  }
+
+  function selector(month) {
     if (!state.data.cards.length) return "";
     const holders = new Map();
     for (const card of state.data.cards) {
@@ -128,17 +147,20 @@
     }
     const count = state.data.cards.filter((card) => selected(card.cardId)).length;
     const total = state.data.cards.length;
+    const balances = month.statements.filter((row) => selected(row.cardId)).flatMap((row) => row.balances)
+      .filter((balance) => balance.currency === state.currency && balance.total != null);
     return `<section class="card-deck" aria-labelledby="cardDeckTitle">
-      <div class="card-deck-head"><div><h2 id="cardDeckTitle">Tarjetas incluidas</h2><span class="card-deck-count" aria-live="polite">${count} de ${total}</span></div>
+      <div class="card-deck-head"><div><h2 id="cardDeckTitle">Tarjetas incluidas</h2><span class="card-deck-count" aria-live="polite">${count} de ${total}</span>
+        ${state.view === "summary" && balances.length ? `<span class="card-deck-bank-total">Total bancario <strong>${esc(moneyText(balances.reduce((sum, balance) => sum + balance.total, 0)))}</strong></span>` : ""}</div>
         <div class="card-deck-actions"><button type="button" class="mini-btn" data-card-action="choose-all" ${count===total?"disabled":""}>Todas</button><button type="button" class="mini-btn" data-card-action="choose-none" ${!count?"disabled":""}>Ninguna</button></div>
       </div>
       ${total > 1 ? '<p class="card-deck-hint">Tocá una tarjeta para verla sola. Usá las casillas para combinar varias.</p>' : ""}
       <div class="card-deck-scroll">
         ${[...holders.values()].map(({holder,cards:list}) => `<fieldset class="card-owner-group"><legend>${esc(holder)}</legend><div class="card-owner-tiles">
-          ${list.sort((a,b) => (cardIssuer(a)?.name || a.bank || "").localeCompare(cardIssuer(b)?.name || b.bank || "", "es")).map((card) => `<div class="card-tile card-tile-choice${selected(card.cardId)?" is-selected":""}" data-issuer="${cardIssuer(card)?.key || "generic"}">
+          ${list.sort((a,b) => (cardIssuer(a)?.name || a.bank || "").localeCompare(cardIssuer(b)?.name || b.bank || "", "es")).map((card) => `<div class="card-choice-slot">${bankButton(card)}<div class="card-tile card-tile-choice${selected(card.cardId)?" is-selected":""}" data-issuer="${cardIssuer(card)?.key || "generic"}">
             <button type="button" class="card-tile-select" data-card-action="choose-one" data-value="${esc(card.cardId)}" aria-label="Ver solo ${esc(cardName(card))}" aria-pressed="${count===1 && selected(card.cardId)}">${cardTileIdentity(card)}</button>
             <label class="card-tile-toggle"><input type="checkbox" aria-label="Incluir ${esc(cardName(card))}" data-card-choice="${esc(card.cardId)}" ${selected(card.cardId)?"checked":""}></label>
-          </div>`).join("")}
+          </div></div>`).join("")}
         </div></fieldset>`).join("")}
       </div>
     </section>`;
@@ -190,12 +212,13 @@
     const month = months[index];
     if (!month) return;
     state.month = month.period;
+    closeBankPopup();
     const currencies = currencyOptions();
     root.innerHTML = `<div class="cards-controls">
       <div class="section-tabs" aria-label="Vistas de tarjetas">
         ${[["summary","Resúmenes"],["purchases","Compras en cuotas"],["wallet","Mis tarjetas"]].map(([id,label])=>button(id,label,state.view===id,"view")).join("")}
       </div>
-      ${state.view!=="wallet" ? `${selector()}
+      ${state.view!=="wallet" ? `${selector(month)}
         <div class="card-view-toolbar"><div class="cards-filters">
           <label class="cards-company card-company-filter"><input type="checkbox" data-card-filter="company" ${state.company?"checked":""} role="switch"> Mostrar gastos de empresa</label>
           <label class="card-currency">Moneda <select class="fsel" data-card-filter="currency">${currencies}</select></label>
@@ -205,6 +228,7 @@
         </div>` : ""}</div>` : ""}
     </div>
     ${state.view==="wallet"?wallet():state.view==="purchases"?purchaseView():summaryView(month,months,index)}`;
+    root.append(bankPopup);
     const cardRail = root.querySelector(".card-deck-scroll");
     if (cardRail) cardRail.scrollLeft = state.cardScroll;
     const scroll = root.querySelector(".card-chart-scroll");
@@ -226,10 +250,6 @@
     const planned = state.data.purchases.filter((row) => selected(row.cardId) && row.currency===state.currency && row.kind==="purchase");
     const lines = month.lines.filter((line) => selected(line.cardId) && line.currency===state.currency);
     const estimates = month.projected.filter((line) => selected(line.cardId) && line.currency===state.currency);
-    const statements = month.statements.filter((row) => selected(row.cardId));
-    const shown = statements.map((row) => ({ ...row, balance:row.balances.find((item)=>item.currency===state.currency) }));
-    const confirmed = shown.filter((row)=>row.balance?.total!=null);
-    const total = confirmed.reduce((sum,row)=>sum+row.balance.total,0);
     const household = shareValues([...lines,...estimates.filter((row)=>row.kind==="purchase")]);
     const bankBreakdown = shareValues(lines);
     const installmentBalance = planned.reduce((sum,row)=>sum+row.breakdownPending.home+
@@ -249,40 +269,71 @@
       <section class="sheet-card card-small-metric"><div><span>${state.company?"Saldo en cuotas":"Saldo en cuotas del hogar"}</span><strong>${planned.length ? esc(moneyText(installmentBalance)) : "—"}</strong><small>${last?esc((last.estimated?"Última estimada · ":"Última cuota · ")+dateText(last.lastDueDate)):"Sin cuotas pendientes"}</small></div><span class="card-metric-icon">${uiIcon("calendar")}</span></section>
     </div>
     ${monthChart(months,index)}
-    <div class="cards-detail-grid">
-      <section class="sheet-card bank-summary"><div class="sheet-hdr"><div><h2 class="sheet-title">Resumen bancario</h2><p class="sheet-sub">${esc(prettyMonth(month.period))}</p></div>${confirmed.length?`<strong>${esc(moneyText(total))}</strong>`:""}</div>
-        ${shown.length?shown.map(bankRow).join(""):`<p class="card-empty-note">${uiIcon("card")} No hay resúmenes para esta selección.</p>`}
-        ${pendingCount?`<button type="button" class="text-link" data-card-action="list" data-value="review">Revisar ${pendingCount} ${pendingCount===1?"consumo pendiente":"consumos pendientes"}</button>`:""}
-        ${state.company && Object.keys(bankBreakdown.companies).length?`<ul class="card-company-list">${Object.entries(bankBreakdown.companies).map(([name,value])=>`<li><span>${esc(name)}</span><strong>${esc(moneyText(value))}</strong></li>`).join("")}</ul>`:""}
-      </section>
-      <section class="sheet-card cards-release"><div class="sheet-hdr"><div><h2 class="sheet-title">Cuotas que terminan</h2><p class="sheet-sub">${esc(prettyMonth(month.period))}</p></div></div>
-        ${released.length?`<div class="card-release-total"><strong>${esc(moneyText(release.home+(state.company?release.company+release.pending:0)))}</strong><span>menos por mes después de estas cuotas</span></div>
-          <ul class="card-company-list">${released.map((item)=>`<li><span>${esc(item.title||item.merchant)}</span><strong>${esc(moneyText(item.breakdown.home+(state.company?item.breakdown.company+item.breakdown.pending:0)))}</strong></li>`).join("")}</ul>`
-          :`<p class="card-empty-note">${uiIcon("calendar")} Ninguna cuota termina este mes.</p>`}
-      </section>
-    </div>
     <section class="sheet-card cards-entries">
       <div class="sheet-hdr"><h2 class="sheet-title">Detalle del mes</h2></div>
-      <div class="cards-chips">${button("home",state.company?"Consumos":"Hogar",state.list==="home","list")}${button("review","Sin clasificar",state.list==="review","list")}${button("bank","Pagos y saldos",state.list==="bank","list")}</div>
+      <div class="cards-chips">${button("home",state.company?"Consumos":"Hogar",state.list==="home","list")}${button("review",pendingCount?`Sin clasificar (${pendingCount})`:"Sin clasificar",state.list==="review","list")}${button("bank","Pagos y saldos",state.list==="bank","list")}</div>
       ${filtered.length?filtered.slice().sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map((line)=>entryRow(line)).join(""):'<p class="cards-empty">No hay operaciones para esta selección.</p>'}
       ${state.list==="home" && estimates.some((line)=>line.breakdown.home || state.company && (line.breakdown.company || line.breakdown.pending))
         ?`<h3>Cuotas estimadas</h3>${estimates.filter((line)=>line.breakdown.home || state.company && (line.breakdown.company || line.breakdown.pending)).map((line)=>entryRow(line,true)).join("")}`:""}
-    </section>`;
+      ${state.company && Object.keys(bankBreakdown.companies).length ? `<details class="cards-company-breakdown"><summary>Desglose por empresa</summary><ul class="card-company-list">${Object.entries(bankBreakdown.companies).map(([name,value])=>`<li><span>${esc(name)}</span><strong>${esc(moneyText(value))}</strong></li>`).join("")}</ul></details>` : ""}
+    </section>
+    ${released.length ? `<section class="sheet-card cards-release"><div class="sheet-hdr"><h2 class="sheet-title">Cuotas que terminan este mes</h2></div>
+      <div class="card-release-total"><strong>${esc(moneyText(release.home+(state.company?release.company+release.pending:0)))}</strong><span>menos por mes después de estas cuotas</span></div>
+      <ul class="card-company-list">${released.map((item)=>`<li><span>${esc(item.title||item.merchant)}</span><strong>${esc(moneyText(item.breakdown.home+(state.company?item.breakdown.company+item.breakdown.pending:0)))}</strong></li>`).join("")}</ul>
+    </section>` : ""}`;
   }
 
-  function bankRow(statement) {
-    const balance = statement.balance;
-    const card = findCard(statement.cardId);
-    return `<div class="bank-statement-row"><div class="bank-statement-top"><div class="bank-statement-identity">${cardLogo(card)}<div><strong>${esc(cardName(card))}</strong>
-        <small>${statement.closed?"Cerrado":"Cierre sin confirmar"}${statement.partial?" · Detalle parcial":""}</small></div></div>
-        <strong>${esc(moneyText(balance?.total))}</strong></div>
-      <dl class="bank-facts"><div><dt>Mínimo</dt><dd>${esc(moneyText(balance?.minimum))}</dd></div>
+  function closeBankPopup(restoreFocus = false) {
+    const trigger = bankTrigger;
+    if (bankTrigger) bankPopup.hidePopover();
+    if (restoreFocus) trigger?.focus({preventScroll:true});
+  }
+
+  function positionBankPopup() {
+    if (!bankTrigger) return;
+    const anchor = bankTrigger.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    const height = document.documentElement.clientHeight;
+    if (anchor.bottom < 0 || anchor.top > height) { closeBankPopup(); return; }
+    const margin = 8;
+    const above = anchor.top - bankPopup.offsetHeight - margin;
+    const left = anchor.left + (anchor.width - bankPopup.offsetWidth) / 2;
+    bankPopup.style.left = `${Math.max(margin, Math.min(left, width - bankPopup.offsetWidth - margin))}px`;
+    bankPopup.style.top = `${Math.max(margin, Math.min(above >= margin ? above : anchor.bottom + margin, height - bankPopup.offsetHeight - margin))}px`;
+    bankPopup.dataset.placement = above >= margin ? "above" : "below";
+  }
+
+  function showBankPopup(trigger, currency = state.currency) {
+    const card = findCard(trigger.dataset.value);
+    if (!card) return;
+    const statement = state.data.months.find((month) => month.period===state.month)?.statements.find((row) => row.cardId===card.cardId);
+    const balance = statement?.balances.find((item) => item.currency===currency) ?? statement?.balances[0];
+    const code = balance?.currency ?? currency;
+    const id = esc(statement?.id);
+    bankPopup.innerHTML = `<div class="card-bank-popup-head"><div><h2 id="cardBankTitle">Resumen bancario</h2>
+        <p>${esc(cardName(card))} · ${esc(prettyMonth(state.month))}</p></div>
+        <button class="btn-icon" type="button" data-card-action="close-bank" aria-label="Cerrar resumen">×</button></div>
+      ${statement ? `
+      <div class="card-bank-popup-total"><strong>${esc(moneyText(balance?.total,code))}</strong><span>${statement.closed?"Cerrado":"Cierre sin confirmar"}${statement.partial?" · Detalle parcial":""}</span></div>
+      ${statement.balances.length > 1 ? `<div class="card-bank-currencies" aria-label="Monedas del resumen">${statement.balances.map((item) => button(item.currency,esc(item.currency),code===item.currency,"bank-currency")).join("")}</div>` : ""}
+      <dl class="bank-facts"><div><dt>Mínimo</dt><dd>${esc(moneyText(balance?.minimum,code))}</dd></div>
         <div><dt>Cierre</dt><dd>${esc(dateText(statement.closingDate))}</dd></div>
         <div><dt>Vencimiento</dt><dd>${esc(dateText(statement.dueDate))}</dd></div>
-        <div><dt>Saldo por pagar</dt><dd>${esc(moneyText(balance?.remaining))}</dd></div></dl>
-      ${balance?.difference?`<p class="sheet-sub">Diferencia sin conciliar · ${esc(moneyText(balance.difference))}</p>`:""}
-      <div class="bank-buttons"><button class="mini-btn" type="button" data-card-action="edit-statement" data-value="${esc(statement.id)}">Editar resumen</button>
-      ${balance?.remaining>0?`<button class="mini-btn" type="button" data-card-action="payment" data-value="${esc(statement.id)}">Registrar pago</button>`:""}</div></div>`;
+        <div><dt>Saldo por pagar</dt><dd>${esc(moneyText(balance?.remaining,code))}</dd></div></dl>
+      ${balance?.difference?`<p class="sheet-sub">Diferencia sin conciliar · ${esc(moneyText(balance.difference,code))}</p>`:""}
+      <div class="bank-buttons"><button class="mini-btn" type="button" data-card-action="edit-statement" data-value="${id}" data-currency="${esc(code)}">Editar resumen</button>
+      ${balance?.remaining>0?`<button class="mini-btn primary" type="button" data-card-action="payment" data-value="${id}" data-currency="${esc(code)}">Registrar pago</button>`:""}</div>` : `
+      <p class="card-empty-note">Todavía no hay un resumen para este mes.</p>
+      <button class="mini-btn" type="button" data-card-action="import" data-value="${esc(card.cardId)}">Importar resumen</button>`}`;
+    if (!bankTrigger) {
+      bankTrigger = trigger;
+      trigger.setAttribute("aria-expanded", "true");
+      bankPopup.showPopover({source:trigger});
+      bankPopup.querySelector('[data-card-action="close-bank"]').focus({preventScroll:true});
+    } else {
+      bankPopup.querySelector('[data-card-action="bank-currency"][aria-pressed=true]')?.focus({preventScroll:true});
+    }
+    positionBankPopup();
   }
 
   function entryRow(line, estimated = false) {
@@ -325,10 +376,10 @@
   function wallet() {
     if (!state.data.cards.length) return `<section class="sheet-card"><p class="card-empty-note">${uiIcon("card")} Todavía no tenés tarjetas cargadas.</p></section>`;
     return `<section class="card-wallet" aria-label="Mis tarjetas">
-      ${state.data.cards.map((card)=>`<article class="card-tile card-wallet-tile" data-issuer="${cardIssuer(card)?.key || "generic"}">
+      ${state.data.cards.map((card)=>`<div class="card-wallet-slot">${bankButton(card)}<article class="card-tile card-wallet-tile" data-issuer="${cardIssuer(card)?.key || "generic"}">
         ${cardTileIdentity(card)}
         <footer>${card.holder ? `<span>${esc(card.holder)}</span>` : ""}<button class="mini-btn" type="button" data-card-action="edit-card" data-value="${esc(card.cardId)}" aria-label="Editar ${esc(cardName(card))}">Editar</button></footer>
-      </article>`).join("")}
+      </article></div>`).join("")}
     </section>`;
   }
 
@@ -344,6 +395,7 @@
   const amountAttrs = 'inputmode="decimal" step="0.01"';
 
   function openDrawer(title, action, content, submitLabel="Guardar") {
+    closeBankPopup();
     if (drawer.open) drawer.close();
     drawer.innerHTML = `<form data-drawer-form="${action}" class="drawer-content">
       <header class="drawer-head"><h2 id="cardsDrawerTitle">${esc(title)}</h2><button type="button" class="btn-icon" aria-label="Cerrar panel" data-drawer-action="close">×</button></header>
@@ -363,10 +415,10 @@
   function selectedStatement(id) { return state.data.months.flatMap((row)=>row.statements).find((row)=>row.id===id); }
   function selectedLine(id) { return state.data.months.flatMap((row)=>row.lines).find((row)=>row.id===id); }
 
-  function importDrawer() {
-    if (!defaultCard()) return editCardDrawer();
+  function importDrawer(cardId = defaultCard()) {
+    if (!cardId) return editCardDrawer();
     openDrawer("Importar resumen","import",`
-      ${select("Tarjeta","cardId",availableCards(),defaultCard())}
+      ${select("Tarjeta","cardId",availableCards(),cardId)}
       ${field("Mes de vencimiento","period","month",state.month,"required")}
       <label class="fgrp"><span class="flbl">Archivo PDF, CSV o JSON</span><input class="finput" name="file" type="file" accept=".pdf,.csv,.json,application/pdf,text/csv,application/json" required></label>
       <button class="mini-btn" type="button" data-drawer-action="manual-statement">Cargar los totales a mano</button>
@@ -376,9 +428,9 @@
       </details>
       <div data-import-preview></div>`,"Revisar archivo");
   }
-  function manualStatementDrawer() {
+  function manualStatementDrawer(cardId) {
     openDrawer("Cargar resumen manual","manual-statement",`
-      ${select("Tarjeta","cardId",availableCards(),defaultCard())}
+      ${select("Tarjeta","cardId",availableCards(),cardId)}
       ${field("Mes de vencimiento","period","month",state.month,"required")}
       <div class="field-grid">${field("Cierre","closingDate","date")}${field("Vencimiento","dueDate","date","","required")}</div>
       <div class="field-grid">${field("Total a pagar","total","number","",amountAttrs+" required")}${currencyField(state.currency)}</div>
@@ -399,21 +451,22 @@
       <details><summary>Referencia de la compra</summary><p class="sheet-sub">Para cargar una cuota de una compra ya registrada, usá la misma referencia de compra.</p>
       ${field("Referencia de compra","planReference","text","",'maxlength="128"')}</details>`);
   }
-  function statementDrawer(statement) {
-    const balance = statement.balances.find((row)=>row.currency===state.currency);
+  function statementDrawer(statement, currency = state.currency) {
+    const balance = statement.balances.find((row)=>row.currency===currency);
     openDrawer("Editar resumen","statement",`
       <input type="hidden" name="id" value="${esc(statement.id)}">
+      <input type="hidden" name="currency" value="${esc(currency)}">
       <p class="sheet-sub">${esc(cardName(findCard(statement.cardId)))} · ${esc(prettyMonth(statement.period))}</p>
       <div class="field-grid">${field("Cierre","closingDate","date",statement.closingDate)}${field("Vencimiento","dueDate","date",statement.dueDate)}</div>
-      <div class="field-grid">${field("Total a pagar · "+state.currency,"total","number",balance?.total,amountAttrs)}
-      ${field("Pago mínimo · "+state.currency,"minimum","number",balance?.minimum,amountAttrs+' min="0"')}</div>
+      <div class="field-grid">${field("Total a pagar · "+currency,"total","number",balance?.total,amountAttrs)}
+      ${field("Pago mínimo · "+currency,"minimum","number",balance?.minimum,amountAttrs+' min="0"')}</div>
       <label class="cards-company"><input name="partial" type="checkbox" ${statement.partial?"checked":""}> Carga parcial</label>
       ${statement.warnings.length?`<details><summary>Notas de importación</summary><ul>${statement.warnings.map((warning)=>`<li>${esc(warning)}</li>`).join("")}</ul></details>`:""}`);
   }
-  function paymentDrawer(statement) {
-    const balance = statement.balances.find((row)=>row.currency===state.currency);
+  function paymentDrawer(statement, currency = state.currency) {
+    const balance = statement.balances.find((row)=>row.currency===currency);
     openDrawer("Registrar pago confirmado","payment",`
-      <input type="hidden" name="id" value="${esc(statement.id)}"><input type="hidden" name="currency" value="${esc(state.currency)}">
+      <input type="hidden" name="id" value="${esc(statement.id)}"><input type="hidden" name="currency" value="${esc(currency)}">
       <p class="sheet-sub">${esc(cardName(findCard(statement.cardId)))} · ${esc(prettyMonth(statement.period))}</p>
       ${field("Importe pagado","amount","number",balance?.remaining,amountAttrs+' min="0.01" required')}
       ${field("Fecha del pago","date","date",localDateKey(),"required")}
@@ -550,7 +603,7 @@
         const row=selectedStatement(id);
         await post("/statement",draft(form,{ cardId:row.cardId, period:row.period, fields:{
           closingDate:get("closingDate")||null,dueDate:get("dueDate")||undefined,partial:fields.has("partial"),
-          balances:[{currency:state.currency,total:num("total"),minimum:num("minimum")}]
+          balances:[{currency:get("currency"),total:num("total"),minimum:num("minimum")}]
         }}),"PATCH");
         break;
       }
@@ -612,7 +665,7 @@
     if (form.getAttribute("aria-busy")==="true") return;
     const action=button.dataset.drawerAction;
     if (action==="close") { drawer.close(); return; }
-    if (action==="manual-statement") { manualStatementDrawer(); return; }
+    if (action==="manual-statement") { manualStatementDrawer(form.elements.cardId.value); return; }
     if (action==="add-part") {
       const area=form.querySelector("[data-allocations]");
       if (area.children.length<20) area.insertAdjacentHTML("beforeend",allocationRow({role:"business",percent:""}));
@@ -651,8 +704,13 @@
 
   root.addEventListener("scroll",(event)=>{
     if (event.target.matches?.(".card-chart-scroll")) state.scroll=event.target.scrollLeft;
-    if (event.target.matches?.(".card-deck-scroll")) state.cardScroll=event.target.scrollLeft;
+    if (event.target.matches?.(".card-deck-scroll")) {
+      state.cardScroll=event.target.scrollLeft;
+      closeBankPopup();
+    }
   },true);
+  window.addEventListener("scroll", positionBankPopup, {passive:true});
+  window.addEventListener("resize", positionBankPopup);
   root.addEventListener("click", (event) => {
     const button=event.target.closest("[data-card-action]");
     if (!button) return;
@@ -682,11 +740,17 @@
       case "list": state.list=value; render(); if(value==="review")root.querySelector(".cards-entries")?.scrollIntoView({block:"nearest"}); break;
       case "history": state.history=value==="past"; render(); break;
       case "refresh": void load(true).catch(()=>{}); break;
-      case "import": importDrawer(); break;
+      case "bank-summary":
+        if (bankTrigger === button) closeBankPopup(true);
+        else { closeBankPopup(); showBankPopup(button); }
+        break;
+      case "bank-currency": if (bankTrigger) showBankPopup(bankTrigger,value); break;
+      case "close-bank": closeBankPopup(true); break;
+      case "import": importDrawer(value || undefined); break;
       case "record": recordDrawer(); break;
       case "entry": entryDrawer(selectedLine(value)); break;
-      case "edit-statement": statementDrawer(selectedStatement(value)); break;
-      case "payment": paymentDrawer(selectedStatement(value)); break;
+      case "edit-statement": statementDrawer(selectedStatement(value),button.dataset.currency); break;
+      case "payment": paymentDrawer(selectedStatement(value),button.dataset.currency); break;
       case "edit-card": editCardDrawer(findCard(value)); break;
     }
   });
@@ -710,5 +774,5 @@
       root.querySelector("[data-card-filter='"+input.dataset.cardFilter+"']")?.focus({preventScroll:true});
     }
   });
-  window.cardWorkspace={ load, reset, render, show, addCard:editCardDrawer };
+  window.cardWorkspace={ load, reset, render, show, closeBankPopup, addCard:editCardDrawer };
 })();

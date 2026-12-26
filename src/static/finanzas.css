@@ -147,6 +147,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .row-main { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .row-main small { font-size: 12px; color: var(--text-m); }
 .recent-row:hover { background: var(--surface2); }
+.movement-payment-meta, .activity-entry small.movement-payment-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; color: var(--text-m); }
+.movement-payment-meta > span + span::before { content: "·"; margin-right: 5px; }
+#movementPaymentStatus:empty { display: none; }
 .recent-row .row-main strong, .activity-entry > span:last-child strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-entry > span:last-child { min-width: 0; }
 .merchant-icon { overflow: hidden; background: transparent; }

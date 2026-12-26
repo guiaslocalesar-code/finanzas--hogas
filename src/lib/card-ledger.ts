@@ -2,7 +2,7 @@ import { z } from "zod";
 import { appendCardLedgerEvent, getCard, getCardsDashboard, listCards, listCardSummaries, listInstallmentDetails, readCardLedgerEvents } from "./finance-modules";
 import { extractPdfText, parseDetectedStatement } from "./pdf-statements";
 import { listTransactions } from "./sheets";
-import { AppError, type CardStatementPaymentDashboardItem, type CardSummaryRecord, type Env, type InstallmentDetailRecord } from "./types";
+import { AppError, isCardPaymentMethod, isPaymentMethod, type CardStatementPaymentDashboardItem, type CardSummaryRecord, type Env, type InstallmentDetailRecord, type MovementPayment } from "./types";
 
 export const cardRef = z.string().trim().min(1).max(160);
 export const cardRequestId = z.string().trim().min(8).max(128);
@@ -634,14 +634,40 @@ function statementPayments(state: Awaited<ReturnType<typeof ledgerState>>, state
   });
 }
 
-export async function getCardBankPeriods(env: Env, period: string) {
-  const state = await ledgerState(env);
-  const cards = new Map((await listCards(env)).map((card) => [card.cardId, card]));
-  return [...state.statements.values()].filter((row) => row.period === period).map((row) => {
+export async function validateMovementPayment(env: Env, rawMethod: unknown, rawCard: unknown): Promise<Partial<MovementPayment>> {
+  if (rawMethod === undefined && rawCard === undefined) return {};
+  if (typeof rawMethod !== "string" || (rawCard !== undefined && typeof rawCard !== "string")) return fail("Ingresá un medio de pago válido.");
+  const paymentMethod = rawMethod.trim();
+  const paymentCardId = String(rawCard ?? "").trim();
+  if (paymentMethod && !isPaymentMethod(paymentMethod)) return fail("Ingresá un medio de pago válido.");
+  if (paymentCardId) {
+    if (!isCardPaymentMethod(paymentMethod)) return fail("Elegí un medio de pago con tarjeta para vincularla.");
+    const card = await getCard(env, parseCardInput(cardRef,paymentCardId));
+    if (!card) return fail("No encontré esa tarjeta.", 404);
+    if (card.cardType && paymentMethod !== `${card.cardType}_card`) return fail("El tipo de tarjeta no coincide con el medio de pago elegido.");
+  }
+  return { paymentMethod: isPaymentMethod(paymentMethod) ? paymentMethod : "", paymentCardId };
+}
+
+async function getCardBankPeriods(env: Env, period: string) {
+  const [state, storedCards] = await Promise.all([ledgerState(env), listCards(env)]);
+  const cards = new Map(storedCards.map((card) => [card.cardId, card]));
+  const periods = [...state.statements.values()].filter((row) => row.period === period).map((row) => {
     const card = cards.get(row.cardId);
     return { ...row, label: [card?.issuer || card?.bank || card?.brand || "Tarjeta", card?.last4 ? "•••• " + card.last4 : ""].filter(Boolean).join(" "),
       balances: statementPayments(state, row) };
   });
+  const movementPayments = Object.create(null) as Record<string, { cardId: string; summary: "paid" | "partial" | "pending" | "unknown" }>;
+  for (const [movementId, lineId] of state.linksByMovement) {
+    const line = state.lines.get(lineId);
+    if (!line || !countsAsCharge(line)) continue;
+    const statement = state.statements.get(periodKey(line.cardId,line.period));
+    const balance = statement && statementPayments(state,statement).find((row) => row.currency === line.currency);
+    movementPayments[movementId] = { cardId:line.cardId, summary:balance?.paidInFull ? "paid"
+      : balance && balance.confirmed > 0 ? "partial" : balance?.remaining && balance.remaining > 0 ? "pending" : "unknown" };
+  }
+  return { periods, movementPayments, paymentCards:storedCards.map(({cardId,issuer,brand,bank,last4,cardType,active}) =>
+    ({cardId, label:[issuer || bank || brand || "Tarjeta",last4 ? "•••• " + last4 : ""].filter(Boolean).join(" "),cardType,active})) };
 }
 
 export async function getLedgerDashboard(env: Env, period?: string) {
@@ -651,7 +677,7 @@ export async function getLedgerDashboard(env: Env, period?: string) {
     return null;
   })]);
   if (bank === null) return dashboard;
-  const statementPayments: CardStatementPaymentDashboardItem[] = bank.flatMap((statement) => {
+  const statementPayments: CardStatementPaymentDashboardItem[] = bank.periods.flatMap((statement) => {
     const ars = statement.balances.find((row) => row.currency === "ARS");
     if (!ars || ars.total == null) return [];
     return [{ summaryId: statement.id, cardId: statement.cardId, cardLabel: statement.label,
@@ -660,7 +686,7 @@ export async function getLedgerDashboard(env: Env, period?: string) {
       paidAmount: ars.confirmed, remainingAmount: ars.remaining ?? 0,
       status: ars.paidInFull ? "PAID" : ars.confirmed ? "PARTIAL" : "PENDING" }];
   });
-  return { ...dashboard, statementPayments,
+  return { ...dashboard, statementPayments, movementPayments:bank.movementPayments, paymentCards:bank.paymentCards,
     statementsTotalForMonth: round(statementPayments.reduce((sum, row) => sum + row.totalAmount, 0)),
     statementsPaidForMonth: round(statementPayments.reduce((sum, row) => sum + row.paidAmount, 0)),
     statementsRemainingForMonth: round(statementPayments.reduce((sum, row) => sum + row.remainingAmount, 0)) };

@@ -193,6 +193,65 @@ function movementIcon(movement, brand) {
     : `<span class="row-icon">${uiIcon(categoryIcon(movement.category, movement.type))}</span>`;
 }
 
+const movementPaymentLabels = {
+  cash:"Efectivo", transfer:"Transferencia", mercado_pago:"Mercado Pago",
+  credit_card:"Tarjeta de crédito", debit_card:"Tarjeta de débito", prepaid_card:"Tarjeta prepaga", other:"Otro medio"
+};
+const movementSummaryLabels = {
+  paid:"Resumen pagado", partial:"Resumen con pago parcial", pending:"Resumen por pagar", unknown:"Pago del resumen sin confirmar"
+};
+
+function paymentHint(movement) {
+  const description = String(movement.description || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  if (/\b(?:pago (?:del resumen|de tarjeta)|pago tarjeta)\b/.test(description)) return "";
+  if (/\b(?:tarjeta de credito|consumo de credito|compra en credito)\b/.test(description)) return "credit_card";
+  if (/\btarjeta de debito\b/.test(description)) return "debit_card";
+  if (/\b(?:medio de pago:\s*|(?:pago |pagado |abono )?(?:por|via|con) )mercado\s*pago\b/.test(description)) return "mercado_pago";
+  if (/\b(?:en efectivo|medio de pago:\s*efectivo)\b/.test(description)) return "cash";
+  if (/\b(?:por transferencia|via transferencia|medio de pago:\s*transferencia)\b/.test(description)) return "transfer";
+  return /\b(?:visa|mastercard|american express|cabal)\b/.test(description) ? "card" : "";
+}
+
+function movementPayment(movement) {
+  const links = dashboardData?.movementPayments;
+  const link = links && Object.hasOwn(links, movement.id) ? links[movement.id] : null;
+  const cardId = link?.cardId || movement.paymentCardId;
+  const card = dashboardData?.paymentCards?.find((item) => item.cardId === cardId);
+  const linkedType = card?.cardType ? `${card.cardType}_card` : "";
+  const method = link ? linkedType || (movement.paymentMethod?.endsWith("_card") ? movement.paymentMethod : "card")
+    : movement.paymentMethod || paymentHint(movement);
+  const label = card?.label || (method === "card" ? "Tarjeta" : movementPaymentLabels[method]);
+  const isCredit = method === "credit_card" || method === "card";
+  const summary = link && isCredit ? movementSummaryLabels[link.summary] : isCredit ? "Resumen sin vincular" : "";
+  return { label: label || (movement.type === "expense" ? "Medio de pago sin indicar" : ""), summary };
+}
+
+function movementMeta(movement, showDate = false) {
+  const { label, summary } = movementPayment(movement);
+  const parts = [showDate ? displayDate(movement.date) : "", label, summary].filter(Boolean);
+  return parts.length ? `<small class="movement-payment-meta">${parts.map((part) => `<span>${esc(part)}</span>`).join("")}</small>` : "";
+}
+
+function setMovementPaymentCards(cardId = "") {
+  const method = byId("movementPaymentMethod").value;
+  const cardSelect = byId("movementPaymentCard");
+  const isCard = ["credit_card", "debit_card", "prepaid_card"].includes(method);
+  byId("movementPaymentCardGroup").hidden = !isCard;
+  const cards = (dashboardData?.paymentCards || []).filter((card) => !card.cardType || `${card.cardType}_card` === method);
+  cardSelect.replaceChildren(new Option("Sin elegir tarjeta", ""), ...cards.map((card) => new Option(card.label, card.cardId)));
+  if (isCard && cardId && !cards.some((card) => card.cardId === cardId)) cardSelect.add(new Option("Tarjeta guardada", cardId));
+  cardSelect.value = isCard ? cardId : "";
+}
+
+function setMovementPaymentForm(movement) {
+  const methodSelect = byId("movementPaymentMethod");
+  methodSelect.replaceChildren(new Option("Sin indicar", ""), ...Object.entries(movementPaymentLabels).map(([key,label]) => new Option(label,key)));
+  methodSelect.value = movement?.paymentMethod || "";
+  setMovementPaymentCards(movement?.paymentCardId);
+  const payment = movement && movementPayment(movement);
+  byId("movementPaymentStatus").textContent = payment?.summary || "";
+}
+
 function renderRecentMovements() {
   const movements = getMonthTxs().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
   byId("recentMovements").innerHTML = movements.length ? movements.map(movement => {
@@ -200,7 +259,7 @@ function renderRecentMovements() {
     return `
     <button class="mini-row recent-row" type="button" data-ui-action="edit-movement" data-value="${esc(movement.id)}">
       ${movementIcon(movement,brand)}
-      <span class="row-main"><strong title="${esc(label)}">${esc(label)}</strong><small>${esc(displayDate(movement.date))}</small></span>
+      <span class="row-main"><strong title="${esc(label)}">${esc(label)}</strong>${movementMeta(movement,true)}</span>
       <strong class="${movement.type === "income" ? "money-in" : ""}">${movement.type === "income" ? "+" : "−"}${esc(displayMoney(movement.amount))}</strong>
     </button>`;
   }).join("") : '<div class="empty-card"><p>Sin movimientos en el período.</p></div>';
@@ -226,7 +285,7 @@ function renderList() {
     (!personFilter || (personFilter === "unassigned" ? !movement.assignedUserId : movement.assignedUserId === personFilter)) &&
     (range !== "month" || movement.date.startsWith(activeYearMonth() + "-")) &&
     (!since || (movement.date >= since && movement.date <= now)) &&
-    (!search || `${movementIdentity(movement).label} ${movement.description} ${movement.category} ${people.get(movement.assignedUserId) || ""}`.toLocaleLowerCase("es").includes(search))
+    (!search || `${movementIdentity(movement).label} ${movement.description} ${movement.category} ${movementPayment(movement).label} ${people.get(movement.assignedUserId) || ""}`.toLocaleLowerCase("es").includes(search))
   ).sort((a,b) => b.date.localeCompare(a.date));
   const list = byId("txList");
   if (!rows.length) {
@@ -242,7 +301,7 @@ function renderList() {
     const income = movement.type === "income";
     return `${dayHeading}<article class="activity-row" data-transaction-id="${esc(movement.id)}">
       <span class="activity-date">${esc(displayDate(movement.date))}</span>
-      <button class="activity-entry" type="button" data-tx-action="edit" aria-label="Editar ${esc(label)}">${movementIcon(movement,brand)}<span><strong>${esc(label)}</strong><small>${esc(person)} · ${esc(movement.category)}</small></span></button>
+      <button class="activity-entry" type="button" data-tx-action="edit" aria-label="Editar ${esc(label)}">${movementIcon(movement,brand)}<span><strong>${esc(label)}</strong><small>${esc(person)} · ${esc(movement.category)}</small>${movementMeta(movement)}</span></button>
       <span class="activity-person">${esc(person)}</span><span class="activity-category">${esc(movement.category)}</span>
       <span class="activity-amount ${income ? "money-in" : "money-out"}">${income ? "+" : "−"}${esc(displayMoney(movement.amount))}</span>
     </article>`;

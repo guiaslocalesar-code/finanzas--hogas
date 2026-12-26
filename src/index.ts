@@ -8,7 +8,7 @@ import { runParserSmokeTests } from "./lib/pdf-statements";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
-  importCardLedger, matchCardLine, parseCardInput, reconcileCardLine, updateCardLedger
+  importCardLedger, matchCardLine, parseCardInput, reconcileCardLine, updateCardLedger, validateMovementPayment
 } from "./lib/card-ledger";
 import {
   bootstrapDefaultUsers,
@@ -323,6 +323,7 @@ app.post("/api/transactions", async (c) => {
 
   const transaction = await createTransaction(c.env, {
     ...input.value,
+    ...await validateMovementPayment(c.env,payload.paymentMethod,payload.paymentCardId),
     id: Date.now().toString(),
     createdAt: new Date().toISOString()
   });
@@ -347,7 +348,9 @@ app.patch("/api/transactions", async (c) => {
     return c.json({ error: "La persona asignada no está activa." }, 400);
   }
 
-  const transaction = await updateTransaction(c.env, input.value);
+  const transaction = await updateTransaction(c.env, {
+    ...input.value, ...await validateMovementPayment(c.env,payload.paymentMethod,payload.paymentCardId)
+  });
 
   if (!transaction) {
     return c.json({ error: "Transaction not found." }, 404);

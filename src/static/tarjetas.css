@@ -18,8 +18,11 @@
 .card-deck { min-width: 0; padding: 14px 15px 10px; background: var(--surface); border: 1px solid var(--divider); border-radius: 15px; }
 .card-deck-head, .card-deck-head > div, .card-deck-actions { display: flex; align-items: center; gap: 8px; }
 .card-deck-head { justify-content: space-between; }
+.card-deck-head > div:first-child { flex-wrap: wrap; }
 .card-deck-head h2 { font-size: 15px; }
 .card-deck-count { padding: 2px 7px; border-radius: 999px; color: var(--primary); background: var(--primary-hl); font-size: 11px; font-weight: 750; white-space: nowrap; }
+.card-deck-bank-total { color: var(--text-m); font-size: 12px; }
+.card-deck-bank-total strong { color: var(--text); white-space: nowrap; }
 .card-deck-actions .mini-btn { min-height: 32px; padding: 4px 8px; font-size: 12px; }
 .card-deck-actions .mini-btn:disabled { opacity: .44; cursor: default; }
 .card-deck-hint { margin-top: 6px; color: var(--text-m); font-size: 12px; }
@@ -32,7 +35,10 @@
 .card-tile[data-issuer="santander"] { --bank-accent: #e3192a; }
 .card-tile[data-issuer="naranja-x"] { --bank-accent: #f26720; }
 .card-tile[data-issuer="mercado-pago"] { --bank-accent: #119ad8; }
-.card-tile-choice { flex: 0 0 202px; width: 202px; }
+.card-choice-slot { flex: 0 0 202px; width: 202px; }
+.card-bank-trigger { display: flex; align-items: center; gap: 5px; margin: 0 0 4px auto; padding: 4px 7px; min-height: 27px; border-radius: 6px; color: var(--primary); font-size: 12px; font-weight: 700; }
+.card-bank-trigger .ui-icon { width: 14px; height: 14px; }
+.card-bank-trigger:hover, .card-bank-trigger[aria-expanded=true] { background: var(--primary-hl); }
 .card-tile-choice.is-selected { border-color: color-mix(in srgb, var(--bank-accent) 43%, var(--border)); }
 .card-tile-choice:has(.card-tile-select[aria-pressed=true]) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .card-tile-choice:has(.card-tile-select:hover) { background: color-mix(in srgb, var(--bank-accent) 15%, var(--surface)); }
@@ -54,6 +60,8 @@
 .card-tile-bottom { display: flex; align-items: center; gap: 6px; min-height: 15px; padding-inline-end: 21px; }
 .card-digits { font-size: 12px; color: var(--text-m); font-variant-numeric: tabular-nums; letter-spacing: .05em; }
 .card-wallet { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,235px),1fr)); gap: 12px; }
+.card-wallet-slot { display: flex; flex-direction: column; min-width: 0; }
+.card-wallet-slot article { flex: 1; }
 .card-wallet-tile { padding: 14px; display: grid; gap: 10px; }
 .card-wallet-tile .card-brand-logo { width: 44px; height: 44px; }
 .card-wallet-tile .card-tile-name strong { font-size: 15px; }
@@ -67,7 +75,7 @@
 .card-home-metric .card-metric-icon { background: #ffffff23; color: #e2fffa; }
 .card-home-metric strong, .card-small-metric strong { font-size: clamp(20px, 2.3vw, 32px); line-height: 1.13; overflow-wrap: anywhere; }
 .card-home-metric small { color: #e2fffa; }
-.card-small-metric small, .bank-statement-top small, .card-entry-row small, .financed-row small { color: var(--text-m); }
+.card-small-metric small, .card-entry-row small, .financed-row small { color: var(--text-m); }
 .card-month-chart { margin-bottom: 12px; overflow: hidden; }
 .card-month-chart .sheet-hdr { align-items: start; gap: 10px; flex-wrap: wrap; }
 .card-month-controls { display: flex; align-items: center; gap: 8px; font-size: 14px; }
@@ -88,17 +96,27 @@
 .card-chart-legend span { display: inline-flex; gap: 5px; align-items: center; }
 .card-chart-legend i { height: 8px; width: 8px; border-radius: 50%; background: var(--chart-a); }
 .card-chart-legend .chart-forecast-label { margin-left: auto; }
-.cards-detail-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px; margin-bottom: 12px; align-items: start; }
-.bank-summary, .cards-release, .cards-entries, .card-financed { min-width: 0; }
-.bank-statement-row, .card-entry-row, .financed-row { border-block-start: 1px solid var(--divider); padding: 12px 0; }
-.bank-statement-top { display: flex; gap: 10px; align-items: start; justify-content: space-between; }
-.bank-statement-identity, .financed-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.bank-statement-identity strong { overflow-wrap: anywhere; }
-.bank-statement-top small, .financed-row small { display: block; font-size: 12px; margin-top: 2px; }
+.cards-release, .cards-entries, .card-financed { min-width: 0; }
+.cards-release { margin-top: 12px; }
+.card-entry-row, .financed-row { border-block-start: 1px solid var(--divider); padding: 12px 0; }
+.financed-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.financed-row small { display: block; font-size: 12px; margin-top: 2px; }
+.card-bank-popup { position: fixed; inset: auto; margin: 0; inline-size: min(316px, calc(100vw - 16px)); max-block-size: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 11px 13px; box-shadow: var(--sh-lg); }
+.card-bank-popup-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.card-bank-popup-head h2 { font-size: 14px; margin-bottom: 2px; }
+.card-bank-popup-head p, .card-bank-popup-total span { color: var(--text-m); font-size: 11px; overflow-wrap: anywhere; }
+.card-bank-popup-head .btn-icon { font-size: 20px; width: 29px; height: 29px; flex: 0 0 auto; }
+.card-bank-popup-total { display: grid; gap: 2px; padding: 8px 0 6px; border-bottom: 1px solid var(--divider); }
+.card-bank-popup-total strong { font-size: 20px; overflow-wrap: anywhere; }
+.card-bank-currencies { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+.card-bank-currencies .cards-chip { min-height: 26px; font-size: 11px; padding: 3px 6px; }
 .bank-facts, .drawer-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; margin: 10px 0; }
 .bank-facts dt, .drawer-facts dt { color: var(--text-m); font-size: 12px; }
 .bank-facts dd, .drawer-facts dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .bank-buttons { margin-top: 9px; }
+.bank-buttons .mini-btn { min-height: 32px; padding: 5px 8px; font-size: 12px; }
+.cards-company-breakdown { margin-top: 8px; color: var(--text-m); font-size: 13px; }
+.cards-company-breakdown summary { cursor: pointer; padding-block: 6px; }
 .card-company-list { padding: 0; margin: 8px 0 0; list-style: none; }
 .card-company-list li { padding: 7px 0; border-block-start: 1px solid var(--divider); display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .card-release-total { display: flex; flex-direction: column; margin-bottom: 12px; font-size: 13px; color: var(--text-m); }
@@ -134,13 +152,13 @@
 .import-guide p, .import-preview p, .import-preview ul { font-size: 13px; margin: 4px 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .card-deck { padding-inline: 10px; }
-  .card-tile-choice { flex-basis: 181px; width: 181px; }
+  .card-choice-slot { flex-basis: 181px; width: 181px; }
+  .card-bank-trigger { min-height: 30px; }
   .card-view-toolbar { display: grid; }
   .cards-action-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cards-action-row .mini-btn, .cards-action-row .page-action { justify-content: center; font-size: 13px; padding-inline: 6px; white-space: nowrap; }
   .card-main-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .card-home-metric { grid-column: 1 / -1; }
-  .cards-detail-grid { grid-template-columns: 1fr; }
   .card-chart-legend .chart-forecast-label { margin-left: 0; }
   .financed-row { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
   .financed-row .financed-identity { grid-column: 1 / -1; }

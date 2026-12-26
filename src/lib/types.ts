@@ -225,7 +225,23 @@ export interface AppSettingsRecord extends Record<string, string> {
   updatedAt: string;
 }
 
-export interface Transaction {
+export const PAYMENT_METHODS = ["cash", "transfer", "mercado_pago", "credit_card", "debit_card", "prepaid_card", "other"] as const;
+export type PaymentMethod = typeof PAYMENT_METHODS[number];
+
+export interface MovementPayment {
+  paymentMethod: PaymentMethod | "";
+  paymentCardId: string;
+}
+
+export function isPaymentMethod(value: string): value is PaymentMethod {
+  return PAYMENT_METHODS.some((method) => method === value);
+}
+
+export function isCardPaymentMethod(value: string): boolean {
+  return value === "credit_card" || value === "debit_card" || value === "prepaid_card";
+}
+
+export interface Transaction extends MovementPayment {
   id: string;
   type: TransactionType;
   amount: number;
@@ -240,7 +256,7 @@ export interface Transaction {
 
 export type TransactionRecord = Transaction & Record<string, string | number>;
 
-export interface CreateTransactionInput {
+export interface CreateTransactionInput extends Partial<MovementPayment> {
   type: TransactionType;
   amount: number;
   category: string;
@@ -251,7 +267,7 @@ export interface CreateTransactionInput {
   assignedUserId?: string;
 }
 
-export interface UpdateTransactionInput {
+export interface UpdateTransactionInput extends Partial<MovementPayment> {
   id: string;
   assignedUserId?: string;
   type?: TransactionType;

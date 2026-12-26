@@ -3,8 +3,14 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { getAppUserById, listActiveAssignees } from "./finance-modules";
 import { createAgentTransaction, listTransactions, updateAgentTransactionAudited, updateTransaction } from "./sheets";
-import { type Env } from "./types";
+import { PAYMENT_METHODS, type Env } from "./types";
 import { registerCardTools } from "./card-agent";
+import { validateMovementPayment } from "./card-ledger";
+
+const paymentFields = {
+  medioPago: z.enum(["", ...PAYMENT_METHODS]).optional().describe("Completalo si está confirmado. Una compra con tarjeta no confirma el pago del resumen."),
+  tarjetaId: z.string().trim().max(128).optional().describe("ID de listar_tarjetas, si se conoce la tarjeta exacta.")
+};
 
 function result(data: Record<string, unknown>) {
   return {
@@ -46,7 +52,8 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
     const start = (pagina - 1) * limite;
     const movimientos = transactions.slice(start, start + limite).map((item) => ({
       id: item.id, tipo: item.type, monto: item.amount, categoria: item.category,
-      titulo: item.title, descripcion: item.description, fecha: item.date, vencimiento: item.dueDate, personaId: item.assignedUserId
+      titulo: item.title, descripcion: item.description, fecha: item.date, vencimiento: item.dueDate, personaId: item.assignedUserId,
+      medioPago: item.paymentMethod, tarjetaId: item.paymentCardId
     }));
 
     return result({ mes, cantidad: transactions.length, pagina, hayMas: start + limite < transactions.length, movimientos });
@@ -63,16 +70,19 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
       descripcion: z.string().trim().max(500).default(""),
       fecha: z.iso.date(),
       vencimiento: z.iso.date().optional(),
-      personaId: z.string().trim().min(1).max(128).optional()
+      personaId: z.string().trim().min(1).max(128).optional(),
+      ...paymentFields
     },
     annotations: { destructiveHint: false, idempotentHint: true }
-  }, async ({ solicitudId, tipo, monto, categoria, titulo, descripcion, fecha, vencimiento, personaId }) => {
+  }, async ({ solicitudId, tipo, monto, categoria, titulo, descripcion, fecha, vencimiento, personaId, medioPago, tarjetaId }) => {
     await validateAssignee(env, personaId ?? "");
     const movement = await createAgentTransaction(env, {
       type: tipo, amount: monto, category: categoria, title: titulo, description: descripcion,
-      date: fecha, dueDate: vencimiento ?? "", assignedUserId: personaId
+      date: fecha, dueDate: vencimiento ?? "", assignedUserId: personaId,
+      ...await validateMovementPayment(env,medioPago,tarjetaId)
     }, solicitudId);
-    return result({ id: movement.id, tipo: movement.type, monto: movement.amount, fecha: movement.date, personaId: movement.assignedUserId });
+    return result({ id: movement.id, tipo: movement.type, monto: movement.amount, fecha: movement.date, personaId: movement.assignedUserId,
+      medioPago: movement.paymentMethod, tarjetaId: movement.paymentCardId });
   });
 
   server.registerTool("asignar_movimiento", {
@@ -90,20 +100,23 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
   });
 
   server.registerTool("actualizar_movimiento", {
-    description: "Corrige el importe, fecha o categoría de un movimiento existente y guarda auditoría. Verificá el ID con consultar_movimientos y reutilizá solicitudId en reintentos.",
+    description: "Corrige importe, fecha, categoría o medio de pago de un movimiento existente con auditoría. Verificá el ID con consultar_movimientos y reutilizá solicitudId en reintentos.",
     inputSchema: {
       solicitudId: z.string().trim().min(8).max(128), movimientoId: z.string().trim().min(1).max(128),
       monto: z.number().finite().min(0.01).max(1e12).optional(),
-      fecha: z.iso.date().optional(), categoria: z.string().trim().min(1).max(100).optional()
+      fecha: z.iso.date().optional(), categoria: z.string().trim().min(1).max(100).optional(),
+      ...paymentFields
     }, annotations: { destructiveHint: false, idempotentHint: true }
-  }, async ({ solicitudId, movimientoId, monto, fecha, categoria }) => {
+  }, async ({ solicitudId, movimientoId, monto, fecha, categoria, medioPago, tarjetaId }) => {
     const patch = { id: movimientoId, ...(monto !== undefined ? { amount: Math.round(monto * 100) / 100 } : {}),
-      ...(fecha !== undefined ? { date: fecha } : {}), ...(categoria !== undefined ? { category: categoria } : {}) };
-    if (Object.keys(patch).length === 1) throw new Error("Ingresá el importe, la fecha o la categoría que querés corregir.");
+      ...(fecha !== undefined ? { date: fecha } : {}), ...(categoria !== undefined ? { category: categoria } : {}),
+      ...await validateMovementPayment(env,medioPago,tarjetaId) };
+    if (Object.keys(patch).length === 1) throw new Error("Ingresá el importe, la fecha, la categoría o el medio de pago que querés corregir.");
     const updated = await updateAgentTransactionAudited(env, patch, solicitudId);
     if (!updated) throw new Error("No encontré ese movimiento.");
     const { movement, auditId, applied } = updated;
-    return result({ id: movement.id, monto: movement.amount, fecha: movement.date, categoria: movement.category, auditId, aplicado: applied });
+    return result({ id: movement.id, monto: movement.amount, fecha: movement.date, categoria: movement.category,
+      medioPago: movement.paymentMethod, tarjetaId: movement.paymentCardId, auditId, aplicado: applied });
   });
 
   const transport = new WebStandardStreamableHTTPServerTransport({
