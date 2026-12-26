@@ -76,7 +76,6 @@ type ModuleSheetConfig = {
 type CacheEntry<T> = {
   expiresAt: number;
   value?: T;
-  promise?: Promise<T>;
 };
 
 const MODULE_SETUP_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -1999,20 +1998,12 @@ function cloneSheetSnapshot(snapshot: SheetSnapshot): SheetSnapshot {
 
 function readCacheEntryValue<T>(cache: Map<string, CacheEntry<T>>, key: string): T | null {
   const entry = cache.get(key);
-
-  if (!entry) {
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    cache.delete(key);
     return null;
   }
-
-  if (entry.value && entry.expiresAt > Date.now()) {
-    return entry.value;
-  }
-
-  if (!entry.promise) {
-    cache.delete(key);
-  }
-
-  return null;
+  return entry.value ?? null;
 }
 
 async function resolveCached<T>(
@@ -2021,29 +2012,15 @@ async function resolveCached<T>(
   ttlMs: number,
   loader: () => Promise<T>
 ): Promise<T> {
-  const existing = cache.get(key);
-  const now = Date.now();
+  const cached = readCacheEntryValue(cache, key);
+  if (cached !== null) return cached;
 
-  if (existing?.value && existing.expiresAt > now) {
-    return existing.value;
-  }
-
-  if (existing?.promise) {
-    return existing.promise;
-  }
-
-  const pending = loader()
-    .then((value) => {
-      cache.set(key, { value, expiresAt: Date.now() + ttlMs });
-      return value;
-    })
-    .catch((error) => {
-      cache.delete(key);
-      throw error;
-    });
-
-  cache.set(key, { promise: pending, expiresAt: now + ttlMs });
-  return pending;
+  // Cloudflare binds pending I/O to the request that started it. Share completed values only.
+  const entry = cache.get(key) ?? { expiresAt: Date.now() + ttlMs };
+  cache.set(key, entry);
+  const value = await loader();
+  if (cache.get(key) === entry) cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  return value;
 }
 
 function invalidateSheetCaches(env: Env, sheetName: string): void {
