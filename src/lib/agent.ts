@@ -44,7 +44,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
     const start = (pagina - 1) * limite;
     const movimientos = transactions.slice(start, start + limite).map((item) => ({
       id: item.id, tipo: item.type, monto: item.amount, categoria: item.category,
-      descripcion: item.description, fecha: item.date, vencimiento: item.dueDate, personaId: item.assignedUserId
+      titulo: item.title, descripcion: item.description, fecha: item.date, vencimiento: item.dueDate, personaId: item.assignedUserId
     }));
 
     return result({ mes, cantidad: transactions.length, pagina, hayMas: start + limite < transactions.length, movimientos });
@@ -57,16 +57,17 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
       tipo: z.enum(["income", "expense"]),
       monto: z.number().finite().positive(),
       categoria: z.string().trim().min(1).max(100),
+      titulo: z.string().trim().max(60).optional().describe("Título breve para Actividad, por ejemplo Uber o PedidosYa Market."),
       descripcion: z.string().trim().max(500).default(""),
       fecha: z.iso.date(),
       vencimiento: z.iso.date().optional(),
       personaId: z.string().trim().min(1).max(128).optional()
     },
     annotations: { destructiveHint: false, idempotentHint: true }
-  }, async ({ solicitudId, tipo, monto, categoria, descripcion, fecha, vencimiento, personaId }) => {
+  }, async ({ solicitudId, tipo, monto, categoria, titulo, descripcion, fecha, vencimiento, personaId }) => {
     await validateAssignee(env, personaId ?? "");
     const movement = await createAgentTransaction(env, {
-      type: tipo, amount: monto, category: categoria, description: descripcion,
+      type: tipo, amount: monto, category: categoria, title: titulo, description: descripcion,
       date: fecha, dueDate: vencimiento ?? "", assignedUserId: personaId
     }, solicitudId);
     return result({ id: movement.id, tipo: movement.type, monto: movement.amount, fecha: movement.date, personaId: movement.assignedUserId });

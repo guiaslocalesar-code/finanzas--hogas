@@ -80,7 +80,7 @@ export async function createTransaction(
   transaction: CreateTransactionInput & { id: string; createdAt: string }
 ): Promise<TransactionRecord> {
   const snapshot = await getSheetSnapshot(env);
-  const headers = await transactionWriteHeaders(env, snapshot.headers, transaction.assignedUserId);
+  const headers = await transactionWriteHeaders(env, snapshot.headers, transaction);
   const rowValues = buildRowValues(headers, transaction);
   const headerRange = `${SHEET_NAME}!A1:${columnNumberToLetter(headers.length)}1`;
 
@@ -92,7 +92,7 @@ export async function createTransaction(
       method: "POST",
       body: JSON.stringify({
         majorDimension: "ROWS",
-        values: [rowValues]
+        values: [escapeTransactionTitle(headers, rowValues)]
       })
     }
   );
@@ -113,7 +113,7 @@ export async function createAgentTransaction(
   if (existing) return validateAgentRetry(rowToTransaction(snapshot.headers, existing.row), input);
 
   const [headers, sheetId] = await Promise.all([
-    transactionWriteHeaders(env, snapshot.headers, input.assignedUserId),
+    transactionWriteHeaders(env, snapshot.headers, input),
     getSheetId(env)
   ]);
   const row = buildRowValues(headers, { ...input, id, createdAt: new Date().toISOString() });
@@ -159,6 +159,7 @@ export async function createAgentTransaction(
 
 function validateAgentRetry(record: TransactionRecord, input: CreateTransactionInput): TransactionRecord {
   if (record.type !== input.type || record.amount !== input.amount || record.category !== input.category ||
+      (input.title !== undefined && record.title !== input.title) ||
       record.description !== input.description || record.date !== input.date || record.dueDate !== input.dueDate ||
       record.assignedUserId !== (input.assignedUserId ?? "")) {
     throw new AppError("validate", "Este identificador ya se usó para otro movimiento o el movimiento fue editado.", undefined, 409);
@@ -182,7 +183,7 @@ export async function updateTransaction(
     ...currentRecord,
     ...patch
   };
-  const headers = await transactionWriteHeaders(env, snapshot.headers, patch.assignedUserId);
+  const headers = await transactionWriteHeaders(env, snapshot.headers, patch);
   const updatedRowValues = buildRowValues(headers, mergedRecord, match.row);
   const endColumn = columnNumberToLetter(headers.length);
   const rowNumber = match.index + 2;
@@ -195,7 +196,7 @@ export async function updateTransaction(
       method: "PUT",
       body: JSON.stringify({
         majorDimension: "ROWS",
-        values: [updatedRowValues]
+        values: [escapeTransactionTitle(headers, updatedRowValues)]
       })
     }
   );
@@ -203,10 +204,15 @@ export async function updateTransaction(
   return rowToTransaction(headers, updatedRowValues);
 }
 
-async function transactionWriteHeaders(env: Env, headers: string[], assignedUserId?: string): Promise<string[]> {
-  if (!assignedUserId || headers.includes(ASSIGNEE_HEADER)) return headers;
-  await appendHeader(env, headers.length + 1, ASSIGNEE_HEADER);
-  return [...headers, ASSIGNEE_HEADER];
+async function transactionWriteHeaders(env: Env, headers: string[], input: { assignedUserId?: string; title?: string }): Promise<string[]> {
+  if (!input.assignedUserId && !input.title) return headers;
+  const missing = [ASSIGNEE_HEADER, "title"].filter((header) => !headers.includes(header));
+  for (const [index, header] of missing.entries()) await appendHeader(env, headers.length + index + 1, header);
+  return [...headers, ...missing];
+}
+
+function escapeTransactionTitle(headers: string[], values: string[]): string[] {
+  return values.map((value, index) => headers[index] === "title" && value ? `'${value}` : value);
 }
 
 export async function deleteTransaction(env: Env, id: string): Promise<boolean> {
@@ -508,6 +514,7 @@ function rowToTransaction(headers: string[], row: string[]): TransactionRecord {
     type: stringValue(record.type) === "income" ? "income" : "expense",
     amount: toNumber(record.amount),
     category: stringValue(record.category),
+    title: stringValue(record.title),
     description: stringValue(record.description),
     date: stringValue(record.date),
     createdAt: stringValue(record.createdAt),

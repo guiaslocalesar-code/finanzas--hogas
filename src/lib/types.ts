@@ -228,6 +228,7 @@ export interface Transaction {
   type: TransactionType;
   amount: number;
   category: string;
+  title: string;
   description: string;
   date: string;
   createdAt: string;
@@ -241,6 +242,7 @@ export interface CreateTransactionInput {
   type: TransactionType;
   amount: number;
   category: string;
+  title?: string;
   description: string;
   date: string;
   dueDate: string;
@@ -253,6 +255,7 @@ export interface UpdateTransactionInput {
   type?: TransactionType;
   amount?: number;
   category?: string;
+  title?: string;
   description?: string;
   date?: string;
   dueDate?: string;

@@ -173,14 +173,40 @@ function renderFlowChart(id, months) {
     </div></div>`;
 }
 
+function movementIdentity(movement) {
+  const description = String(movement.description || "").trim();
+  const explicit = String(movement.title || "").trim();
+  const text = `${explicit} ${description} ${movement.category}`;
+  const pedidos = text.match(/\bpedidos\s*ya(?:\s+market)?\b/i);
+  const uber = text.match(/\buber(?:\s+(?:eats|moto|flash|one))?\b/i);
+  const brandMatch = [pedidos, uber].filter(Boolean).sort((a,b) => a.index - b.index)[0];
+  const brand = brandMatch === pedidos && pedidos ? "pedidosya" : brandMatch ? "uber" : "";
+  const fallback = description.split(/\s+[—–|]\s+|[.!?](?:\s|$)|\r?\n|,\s+cuota\b|\s+cuota\s+\d+\//i)[0].trim();
+  const short = brandMatch && (brandMatch.index <= explicit.length + 3 || !explicit)
+    ? brandMatch[0].replace(/^pedidos\s*ya/i,"PedidosYa").replace(/^uber/i,"Uber")
+    : fallback;
+  const label = explicit || short || movement.category || "Movimiento";
+  const chars = Array.from(label);
+  return { label: chars.length > 60 ? `${chars.slice(0,59).join("").trimEnd()}…` : label, brand };
+}
+
+function movementIcon(movement, brand) {
+  return brand
+    ? `<span class="row-icon merchant-icon"><img src="/brand-${brand}.jpg" width="34" height="34" alt="${brand === "uber" ? "Uber" : "PedidosYa"}"></span>`
+    : `<span class="row-icon">${uiIcon(categoryIcon(movement.category, movement.type))}</span>`;
+}
+
 function renderRecentMovements() {
   const movements = getMonthTxs().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  byId("recentMovements").innerHTML = movements.length ? movements.map(movement => `
+  byId("recentMovements").innerHTML = movements.length ? movements.map(movement => {
+    const { label, brand } = movementIdentity(movement);
+    return `
     <button class="mini-row recent-row" type="button" data-ui-action="edit-movement" data-value="${esc(movement.id)}">
-      <span class="row-icon">${uiIcon(categoryIcon(movement.category, movement.type))}</span>
-      <span class="row-main"><strong>${esc(movement.description || movement.category)}</strong><small>${esc(displayDate(movement.date))}</small></span>
+      ${movementIcon(movement,brand)}
+      <span class="row-main"><strong title="${esc(label)}">${esc(label)}</strong><small>${esc(displayDate(movement.date))}</small></span>
       <strong class="${movement.type === "income" ? "money-in" : ""}">${movement.type === "income" ? "+" : "−"}${esc(displayMoney(movement.amount))}</strong>
-    </button>`).join("") : '<div class="empty-card"><p>Sin movimientos en el período.</p></div>';
+    </button>`;
+  }).join("") : '<div class="empty-card"><p>Sin movimientos en el período.</p></div>';
 }
 
 function renderList() {
@@ -203,7 +229,7 @@ function renderList() {
     (!personFilter || (personFilter === "unassigned" ? !movement.assignedUserId : movement.assignedUserId === personFilter)) &&
     (range !== "month" || movement.date.startsWith(activeYearMonth() + "-")) &&
     (!since || (movement.date >= since && movement.date <= now)) &&
-    (!search || `${movement.description} ${movement.category} ${people.get(movement.assignedUserId) || ""}`.toLocaleLowerCase("es").includes(search))
+    (!search || `${movementIdentity(movement).label} ${movement.description} ${movement.category} ${people.get(movement.assignedUserId) || ""}`.toLocaleLowerCase("es").includes(search))
   ).sort((a,b) => b.date.localeCompare(a.date));
   const list = byId("txList");
   if (!rows.length) {
@@ -215,11 +241,11 @@ function renderList() {
     const dayHeading = previousDate === movement.date ? "" : `<div class="activity-date-group">${esc(displayDate(movement.date, longDate))}</div>`;
     previousDate = movement.date;
     const person = people.get(movement.assignedUserId) || (movement.assignedUserId ? "Persona inactiva" : "Sin asignar");
-    const label = movement.description || movement.category;
+    const { label, brand } = movementIdentity(movement);
     const income = movement.type === "income";
     return `${dayHeading}<article class="activity-row" data-transaction-id="${esc(movement.id)}">
       <span class="activity-date">${esc(displayDate(movement.date))}</span>
-      <button class="activity-entry" type="button" data-tx-action="edit" aria-label="Editar ${esc(label)}"><span class="row-icon">${uiIcon(categoryIcon(movement.category, movement.type))}</span><span><strong>${esc(label)}</strong><small>${esc(person)} · ${esc(movement.category)}</small></span></button>
+      <button class="activity-entry" type="button" data-tx-action="edit" aria-label="Editar ${esc(label)}">${movementIcon(movement,brand)}<span><strong>${esc(label)}</strong><small>${esc(person)} · ${esc(movement.category)}</small></span></button>
       <span class="activity-person">${esc(person)}</span><span class="activity-category">${esc(movement.category)}</span>
       <span class="activity-amount ${income ? "money-in" : "money-out"}">${income ? "+" : "−"}${esc(displayMoney(movement.amount))}</span>
     </article>`;

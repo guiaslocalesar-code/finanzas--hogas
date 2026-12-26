@@ -92,7 +92,7 @@ app.get("/", async (c) => {
   return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
 });
 
-app.on("GET", ["/finanzas.css", "/finanzas.js"], (c) => c.env.ASSETS.fetch(c.req.raw));
+app.on("GET", ["/finanzas.css", "/finanzas.js", "/brand-pedidosya.jpg", "/brand-uber.jpg"], (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.get("/health", (c) => {
   return c.json({ ok: true });
@@ -1181,6 +1181,7 @@ function validateCreateInput(
       type,
       amount,
       category: stringField(payload.category),
+      title: stringField(payload.title).slice(0, 60),
       description: stringField(payload.description),
       date: dateField(payload.date),
       dueDate: dateField(payload.dueDate),
@@ -1223,6 +1224,8 @@ function validateUpdateInput(
   if ("description" in payload) {
     value.description = stringField(payload.description);
   }
+
+  if ("title" in payload) value.title = stringField(payload.title).slice(0, 60);
 
   if ("date" in payload) {
     value.date = dateField(payload.date);
