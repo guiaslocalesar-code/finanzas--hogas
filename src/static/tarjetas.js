@@ -104,8 +104,10 @@
   function cardTileIdentity(card) {
     const alias = cardAlias(card);
     const issuer = cardIssuer(card)?.name || card.bank || "";
+    const holder = card.holder?.trim() || "Sin titular";
     const detail = [issuer && fold(alias) !== fold(issuer) ? issuer : "", card.brand && !fold(alias).includes(fold(card.brand)) ? card.brand : "", cardTypes[card.cardType]].filter(Boolean).join(" · ");
     return `<span class="card-tile-top">${cardLogo(card)}<span class="card-tile-name"><strong>${esc(alias)}</strong>${detail ? `<small>${esc(detail)}</small>` : ""}</span></span>
+      <span class="card-tile-holder">${esc(holder)}</span>
       <span class="card-tile-bottom">${card.last4 ? `<span class="card-digits">•••• ${esc(card.last4)}</span>` : ""}${card.active === false ? '<small>Inactiva</small>' : ""}
       ${cardIssuer(card) && isVisa(card) ? '<span class="card-network-mark card-visa"><img src="/card-logos/visa.png" alt="Visa" width="22" height="7"></span>' : ""}</span>`;
   }
@@ -156,12 +158,12 @@
       </div>
       ${total > 1 ? '<p class="card-deck-hint">Tocá una tarjeta para verla sola. Usá las casillas para combinar varias.</p>' : ""}
       <div class="card-deck-scroll">
-        ${[...holders.values()].map(({holder,cards:list}) => `<fieldset class="card-owner-group"><legend>${esc(holder)}</legend><div class="card-owner-tiles">
+        ${[...holders.values()].map(({holder,cards:list}) => `<div class="card-owner-tiles" role="group" aria-label="${esc(holder)}">
           ${list.sort((a,b) => (cardIssuer(a)?.name || a.bank || "").localeCompare(cardIssuer(b)?.name || b.bank || "", "es")).map((card) => `<div class="card-choice-slot">${bankButton(card)}<div class="card-tile card-tile-choice${selected(card.cardId)?" is-selected":""}" data-issuer="${cardIssuer(card)?.key || "generic"}">
             <button type="button" class="card-tile-select" data-card-action="choose-one" data-value="${esc(card.cardId)}" aria-label="Ver solo ${esc(cardName(card))}" aria-pressed="${count===1 && selected(card.cardId)}">${cardTileIdentity(card)}</button>
             <label class="card-tile-toggle"><input type="checkbox" aria-label="Incluir ${esc(cardName(card))}" data-card-choice="${esc(card.cardId)}" ${selected(card.cardId)?"checked":""}></label>
           </div></div>`).join("")}
-        </div></fieldset>`).join("")}
+        </div>`).join("")}
       </div>
     </section>`;
   }
@@ -295,6 +297,8 @@
     const width = document.documentElement.clientWidth;
     const height = document.documentElement.clientHeight;
     if (anchor.bottom < 0 || anchor.top > height) { closeBankPopup(); return; }
+    const rail = bankTrigger.closest(".card-deck-scroll")?.getBoundingClientRect();
+    if (rail && (anchor.right <= rail.left || anchor.left >= rail.right)) { closeBankPopup(); return; }
     const margin = 8;
     const above = anchor.top - bankPopup.offsetHeight - margin;
     const left = anchor.left + (anchor.width - bankPopup.offsetWidth) / 2;
@@ -378,7 +382,7 @@
     return `<section class="card-wallet" aria-label="Mis tarjetas">
       ${state.data.cards.map((card)=>`<div class="card-wallet-slot">${bankButton(card)}<article class="card-tile card-wallet-tile" data-issuer="${cardIssuer(card)?.key || "generic"}">
         ${cardTileIdentity(card)}
-        <footer>${card.holder ? `<span>${esc(card.holder)}</span>` : ""}<button class="mini-btn" type="button" data-card-action="edit-card" data-value="${esc(card.cardId)}" aria-label="Editar ${esc(cardName(card))}">Editar</button></footer>
+        <footer><button class="mini-btn" type="button" data-card-action="edit-card" data-value="${esc(card.cardId)}" aria-label="Editar ${esc(cardName(card))}">Editar</button></footer>
       </article></div>`).join("")}
     </section>`;
   }
@@ -706,7 +710,7 @@
     if (event.target.matches?.(".card-chart-scroll")) state.scroll=event.target.scrollLeft;
     if (event.target.matches?.(".card-deck-scroll")) {
       state.cardScroll=event.target.scrollLeft;
-      closeBankPopup();
+      positionBankPopup();
     }
   },true);
   window.addEventListener("scroll", positionBankPopup, {passive:true});

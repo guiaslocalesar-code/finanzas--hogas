@@ -27,22 +27,21 @@
 .card-deck-actions .mini-btn:disabled { opacity: .44; cursor: default; }
 .card-deck-hint { margin-top: 6px; color: var(--text-m); font-size: 12px; }
 .card-deck-scroll { display: flex; align-items: stretch; gap: 12px; min-width: 0; margin: 7px -2px 0; padding: 2px 2px 7px; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-.card-owner-group { min-width: 0; flex: 0 0 auto; border: 0; }
-.card-owner-group legend { color: var(--text-m); font-size: 12px; font-weight: 700; padding: 0 0 6px; }
-.card-owner-tiles { display: flex; gap: 8px; }
+.card-owner-tiles { display: flex; flex: 0 0 auto; gap: 8px; }
 .card-tile { --bank-accent: #338989; position: relative; min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: linear-gradient(146deg, color-mix(in srgb, var(--bank-accent) 11%, var(--surface)), var(--surface) 72%); }
 .card-tile[data-issuer="bna"] { --bank-accent: #007daa; }
 .card-tile[data-issuer="santander"] { --bank-accent: #e3192a; }
 .card-tile[data-issuer="naranja-x"] { --bank-accent: #f26720; }
 .card-tile[data-issuer="mercado-pago"] { --bank-accent: #119ad8; }
-.card-choice-slot { flex: 0 0 202px; width: 202px; }
+.card-choice-slot { display: flex; flex-direction: column; flex: 0 0 202px; width: 202px; }
+.card-tile-choice { flex: 1; display: flex; }
 .card-bank-trigger { display: flex; align-items: center; gap: 5px; margin: 0 0 4px auto; padding: 4px 7px; min-height: 27px; border-radius: 6px; color: var(--primary); font-size: 12px; font-weight: 700; }
 .card-bank-trigger .ui-icon { width: 14px; height: 14px; }
 .card-bank-trigger:hover, .card-bank-trigger[aria-expanded=true] { background: var(--primary-hl); }
 .card-tile-choice.is-selected { border-color: color-mix(in srgb, var(--bank-accent) 43%, var(--border)); }
 .card-tile-choice:has(.card-tile-select[aria-pressed=true]) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
 .card-tile-choice:has(.card-tile-select:hover) { background: color-mix(in srgb, var(--bank-accent) 15%, var(--surface)); }
-.card-tile-select { display: flex; flex-direction: column; justify-content: space-between; gap: 7px; text-align: left; width: 100%; min-height: 81px; padding: 10px; border-radius: inherit; }
+.card-tile-select { display: flex; flex-direction: column; gap: 6px; text-align: left; width: 100%; min-height: 94px; padding: 10px; border-radius: inherit; }
 .card-tile-select:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .card-tile-toggle { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 33px; height: 33px; border-radius: 9px; cursor: pointer; }
 .card-tile-toggle:hover { background: color-mix(in srgb, var(--bank-accent) 12%, transparent); }
@@ -57,6 +56,9 @@
 .card-tile-name strong, .card-tile-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-tile-name strong { font-size: 13px; font-weight: 750; }
 .card-tile-name small, .card-tile-bottom small { color: var(--text-m); font-size: 11px; }
+.card-tile-holder { display: block; color: var(--text); font-size: 12px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.card-tile-select .card-tile-holder { padding-inline-end: 24px; }
+.card-tile-select .card-tile-bottom { margin-block-start: auto; }
 .card-tile-bottom { display: flex; align-items: center; gap: 6px; min-height: 15px; padding-inline-end: 21px; }
 .card-digits { font-size: 12px; color: var(--text-m); font-variant-numeric: tabular-nums; letter-spacing: .05em; }
 .card-wallet { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,235px),1fr)); gap: 12px; }
