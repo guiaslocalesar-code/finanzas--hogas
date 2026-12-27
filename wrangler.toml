@@ -6,7 +6,8 @@ minify = true
 keep_vars = true
 
 [triggers]
-crons = ["0 12 * * *"]
+# 06:00 y 07:00 en Argentina. Cloudflare usa UTC.
+crons = ["0 9,10 * * *"]
 
 [[kv_namespaces]]
 binding = "OAUTH_KV"

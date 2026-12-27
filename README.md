@@ -299,7 +299,7 @@ Activá la generación periódica de **Todas las transacciones** en cada cuenta 
 
 ### Bandeja diaria de Mercado Pago
 
-El Worker sincroniza a las **9:00 de Argentina** los pagos y transferencias salientes aprobadas de las cuentas conectadas. Examina hasta siete reportes recientes y agrega las operaciones de los últimos siete días a `BandejaMercadoPago`. Los pendientes permanecen en la bandeja hasta que se clasifican. Un reporte publicado con demora se puede incorporar en la siguiente ejecución.
+El Worker descarga los reportes disponibles a las **6:00 de Argentina**, con una segunda consulta a las **7:00** para incorporar los que Mercado Pago publique más tarde. Examina hasta siete reportes recientes de las cuentas conectadas y agrega los pagos y transferencias salientes aprobados de los últimos siete días a `BandejaMercadoPago`, sin duplicar operaciones. Los pendientes permanecen en la bandeja hasta que se clasifican.
 
 - `revisar_bandeja_mercado_pago` devuelve los pendientes por defecto. Admite cuenta, fechas, estado y paginación.
 - `clasificar_bandeja_mercado_pago` recibe los IDs de bandeja elegidos por el usuario, una clasificación (`hogar`, `aparte` o `descartar`) y, si corresponde, `concepto` y `categoria`. Los pagos de hogar se guardan como gastos. Una transferencia de hogar se guarda sin sumar a los gastos, salvo que el usuario indique explícitamente `registrarComo: "gasto"`, por ejemplo al haber pagado un sueldo. Aparte y descartar quedan registrados únicamente en la bandeja.
