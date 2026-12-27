@@ -13,7 +13,7 @@ const filters = { cardIds, holder: z.string().trim().min(1).max(120).optional(),
   classification: cardClassification.optional(), company: z.string().trim().min(1).max(160).optional() };
 const pagination = { page: z.number().int().min(1).max(1000).default(1), limit: z.number().int().min(1).max(100).default(30) };
 const readOnly = { readOnlyHint: true };
-const safeWrite = { destructiveHint: false, idempotentHint: true };
+const safeWrite = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
 
 function result(data: Record<string, unknown>) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };

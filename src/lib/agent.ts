@@ -20,6 +20,7 @@ const mercadoPagoPage = {
   pagina: z.number().int().min(1).max(1000).default(1),
   limite: z.number().int().min(1).max(50).default(25)
 };
+const writeAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
 
 const paymentFields = {
   medioPago: z.enum(["", ...PAYMENT_METHODS]).optional().describe("Completalo si está confirmado. Una compra con tarjeta no confirma el pago del resumen."),
@@ -40,7 +41,15 @@ async function validateAssignee(env: Env, id: string): Promise<void> {
 }
 
 export async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
-  const server = new McpServer({ name: "finanzas-hogas", version: "1.0.0" });
+  const server = new McpServer({ name: "finanzas-hogas", version: "1.0.0" }, {
+    instructions: [
+      "Consultá y modificá Finanzas Hogar mediante las herramientas de este MCP.",
+      "Usá registrar_movimiento o actualizar_movimiento para movimientos y clasificar_bandeja_mercado_pago para decisiones sobre la bandeja.",
+      "Google Sheets es el almacenamiento interno. Evitá escribir directamente en las hojas, porque las herramientas de Finanzas Hogar validan los datos y previenen duplicados.",
+      "Si el cliente no permite usar una herramienta de escritura, informalo al usuario.",
+      "Guardá únicamente los movimientos o clasificaciones que indique el usuario."
+    ].join(" ")
+  });
   registerCardTools(server, { ...env, cardAuditActor: "mcp:dot" });
   registerMercadoPagoTools(server, env);
 
@@ -88,7 +97,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
       personaId: z.string().trim().min(1).max(128).optional(),
       ...paymentFields
     },
-    annotations: { destructiveHint: false, idempotentHint: true }
+    annotations: writeAction
   }, async ({ solicitudId, tipo, monto, categoria, titulo, descripcion, fecha, vencimiento, personaId, medioPago, tarjetaId }) => {
     await validateAssignee(env, personaId ?? "");
     const movement = await createAgentTransaction(env, {
@@ -106,7 +115,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
       movimientoId: z.string().trim().min(1).max(128),
       personaId: z.string().trim().max(128).describe("ID de listar_personas. Cadena vacía quita la asignación.")
     },
-    annotations: { destructiveHint: false, idempotentHint: true }
+    annotations: writeAction
   }, async ({ movimientoId, personaId }) => {
     await validateAssignee(env, personaId);
     const movement = await updateTransaction(env, { id: movimientoId, assignedUserId: personaId });
@@ -121,7 +130,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
       monto: z.number().finite().min(0.01).max(1e12).optional(),
       fecha: z.iso.date().optional(), categoria: z.string().trim().min(1).max(100).optional(),
       ...paymentFields
-    }, annotations: { destructiveHint: false, idempotentHint: true }
+    }, annotations: writeAction
   }, async ({ solicitudId, movimientoId, monto, fecha, categoria, medioPago, tarjetaId }) => {
     const patch = { id: movimientoId, ...(monto !== undefined ? { amount: Math.round(monto * 100) / 100 } : {}),
       ...(fecha !== undefined ? { date: fecha } : {}), ...(categoria !== undefined ? { category: categoria } : {}),
@@ -173,13 +182,13 @@ function registerMercadoPagoTools(server: McpServer, env: Env) {
   server.registerTool("clasificar_bandeja_mercado_pago", {
     description: "Aplica solo decisiones indicadas por el usuario a IDs devueltos por revisar_bandeja_mercado_pago. Hogar registra pagos como gastos. Para una transferencia, usá registrarComo:gasto solo si el usuario confirmó que fue un gasto de casa como el pago de un sueldo. Usá concepto para indicar el destino y categoria para los informes. Aparte y descartar dejan constancia sin sumar un gasto. Si hay un posible duplicado, usá confirmarDistinto solo después de que el usuario confirme que son operaciones diferentes.",
     inputSchema: { seleccion: mercadoPagoInboxSelection },
-    annotations: { destructiveHint: false, idempotentHint: true }
+    annotations: writeAction
   }, async ({ seleccion }) => result(await classifyMercadoPagoInbox(env, seleccion)));
 
   server.registerTool("sincronizar_bandeja_mercado_pago", {
     description: "Busca reportes recientes de Mercado Pago y agrega sus egresos a la bandeja para revisar. La sincronización también corre diariamente. Usala si el usuario pide actualizar ahora. No registra gastos ni modifica movimientos.",
     inputSchema: { cuentaId: mercadoPagoAccountField.optional() },
-    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true }
+    annotations: { ...writeAction, openWorldHint: true }
   }, async ({ cuentaId }) => result(await syncMercadoPagoInbox(env, cuentaId)));
 
   server.registerTool("consultar_mercado_pago", {
@@ -231,7 +240,7 @@ function registerMercadoPagoTools(server: McpServer, env: Env) {
       origen: mercadoPagoCommitInput.shape.source,
       seleccion: mercadoPagoCommitInput.shape.selection
     },
-    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true }
+    annotations: { ...writeAction, openWorldHint: true }
   }, async ({ cuentaId, origen, seleccion }) => {
     const saved = await commitMercadoPagoImport(env, {
       accountId: cuentaId, source: origen, selection: seleccion

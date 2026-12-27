@@ -285,6 +285,8 @@ Las rutas de importación requieren una sesión de superadmin. La vista previa r
 
 Las herramientas usan el mismo MCP autenticado por Bearer en `/mcp`.
 
+Para escribir desde Cabeza, seleccioná la conexión **Finanzas Hogar** y habilitá sus herramientas de escritura si el espacio de trabajo pide configurarlas. Refrescá el catálogo de herramientas si la conexión fue agregada antes del último despliegue. La edición de movimientos y la clasificación se hacen mediante el MCP. Google Sheets es el almacenamiento interno de la app.
+
 - `consultar_mercado_pago` consulta las dos cuentas o una `cuentaId` (`mp-leandro`, `mp-johana`). Lee hasta los tres reportes más recientes por cuenta al pedir la consulta. Se puede enviar `archivo` para un reporte específico o `csv` con el archivo oficial y su cuenta. Admite filtro `tipo` (`pago`, `transferencia`) y paginación.
 - `guardar_movimientos_mercado_pago` recibe `cuentaId`, `origen` (misma estructura que `source`) y `seleccion` con los IDs elegidos por el usuario y sus categorías. Usa el mismo identificador de cada operación en reintentos. Una coincidencia por fecha e importe requiere `confirmSimilar` si el usuario la verificó como otro gasto.
 - `consultar_transferencias_mercado_pago` lista las transferencias salientes elegidas, con filtro de cuenta y paginación. Se guardan en `TransferenciasMercadoPago` con cuenta, ID de origen, título, fecha, importe y fecha de registro. Los pagos elegidos van a `Transacciones`. Una transferencia guardada queda fuera de los totales de ingresos y gastos.
