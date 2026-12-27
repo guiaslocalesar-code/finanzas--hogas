@@ -191,6 +191,10 @@ export interface Env {
   GEMINI_API_KEY?: string;
   SESSION_SECRET?: string;
   DOT_API_TOKEN?: string;
+  MERCADO_PAGO_LEANDRO_TOKEN?: string;
+  MERCADO_PAGO_LEANDRO_USER_ID?: string;
+  MERCADO_PAGO_JOHANA_TOKEN?: string;
+  MERCADO_PAGO_JOHANA_USER_ID?: string;
   cardAuditActor?: string;
   ASSETS: AssetFetcher;
 }
@@ -231,6 +235,7 @@ export type PaymentMethod = typeof PAYMENT_METHODS[number];
 export interface MovementPayment {
   paymentMethod: PaymentMethod | "";
   paymentCardId: string;
+  paymentAccountId?: string;
 }
 
 export function isPaymentMethod(value: string): value is PaymentMethod {

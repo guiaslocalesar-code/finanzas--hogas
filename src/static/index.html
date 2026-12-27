@@ -157,6 +157,7 @@
           <select class="fsel" id="transactionRange" aria-label="Período" onchange="renderList()"><option value="month">Mes seleccionado</option><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="all">Todos los períodos</option></select>
           <select class="fsel" id="transactionPersonFilter" aria-label="Persona" onchange="renderList()"><option value="">Todas las personas</option><option value="unassigned">Sin asignar</option></select>
           <select class="fsel" id="transactionTypeFilter" aria-label="Tipo" onchange="renderList()"><option value="">Todos los tipos</option><option value="income">Ingresos</option><option value="expense">Gastos</option></select>
+          <select class="fsel" id="transactionPaymentAccountFilter" aria-label="Cuenta de pago" onchange="renderList()"><option value="">Todas las cuentas</option></select>
         </div>
         <div class="activity-table-head" aria-hidden="true"><span>Fecha</span><span>Movimiento</span><span>Persona</span><span>Categoría</span><span>Importe</span></div>
         <div class="tx-list" id="txList"></div>
@@ -366,6 +367,13 @@
           <div class="settings-line"><div><div class="list-title">Apariencia</div><div class="sheet-sub">Tema de la aplicación</div></div><div class="theme-choice" aria-label="Apariencia"><button type="button" id="themeLight" onclick="setAppTheme('light')">Claro</button><button type="button" id="themeDark" onclick="setAppTheme('dark')">Oscuro</button></div></div>
           <div class="settings-line"><span>Datos de la app</span><button class="mini-btn" type="button" onclick="refreshData()">Actualizar</button></div>
         </section>
+        <section class="sheet-card" id="mercadoPagoSettingsCard" hidden>
+          <div class="sheet-hdr mp-settings-heading">
+            <img src="/card-logos/mercado-pago.jpg" width="32" height="32" alt="">
+            <div><h2 class="sheet-title">Mercado Pago</h2><p class="sheet-sub">Importá movimientos de cada billetera</p></div>
+          </div>
+          <div id="mercadoPagoAccounts"></div>
+        </section>
         <div class="sheet-card" id="dotSettingsCard" hidden>
           <div class="sheet-hdr"><div><div class="sheet-title">Conectar DOT</div><div class="sheet-sub">MCP remoto · Streamable HTTP · Bearer token</div></div></div>
           <div class="fgrp">
@@ -454,7 +462,7 @@
   </div>
   <button class="fab" type="button" id="globalFab" onclick="handleFab()" aria-label="Agregar" hidden><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"></path></svg></button>
   <dialog class="overlay finance-drawer" aria-labelledby="statementPaymentTitle" id="statementPaymentOverlay" onclick="handleStatementPaymentOvClick(event)"><div class="modal"><div class="modal-hdr"><span class="modal-title" id="statementPaymentTitle">Registrar pago</span><button class="btn-icon" type="button" onclick="closeStatementPayment()" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div><input type="hidden" id="statementPaymentSummaryId"><div class="fgrp"><label class="flbl" for="statementPaymentAmount">Monto pagado</label><input class="finput" id="statementPaymentAmount" type="number" min="0" step="0.01"></div><div class="fgrp"><label class="flbl" for="statementPaymentDate">Fecha de pago</label><input class="finput" id="statementPaymentDate" type="date"></div><div class="inline-status" id="statementPaymentStatus">Este pago se registra como egreso en Transacciones.</div><button class="btn-submit" type="button" id="statementPaymentSubmitBtn" onclick="submitStatementPayment()">Registrar pago</button></div></dialog>
-  <dialog class="overlay finance-drawer" aria-labelledby="mTitle" id="overlay" onclick="handleOvClick(event)" onclose="editId=null"><div class="modal"><div class="modal-hdr"><div style="display:flex;align-items:center"><span class="modal-title" id="mTitle">Nuevo movimiento</span><span class="edit-badge" id="editBadge">Editando</span></div><button class="btn-icon" type="button" onclick="closeModal()" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div><div class="type-toggle"><button class="type-btn on inc" type="button" id="bInc" onclick="setType('income')">↑ Ingreso</button><button class="type-btn exp" type="button" id="bExp" onclick="setType('expense')">↓ Gasto</button></div><div class="fgrp"><label class="flbl" for="fAmt">Monto ($)</label><input type="number" id="fAmt" class="finput" placeholder="0" min="0" step="1" inputmode="numeric" style="font-size:20px;font-weight:700"></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fCat">Categoría</label><select id="fCat" class="fsel"></select></div><div class="fgrp"><label class="flbl" for="fTitle">Título corto<span class="flbl-opt">opcional</span></label><input type="text" id="fTitle" class="finput" maxlength="60" placeholder="Ej. PedidosYa Market"></div></div><div class="fgrp"><label class="flbl" for="fDesc">Descripción<span class="flbl-opt">opcional</span></label><textarea id="fDesc" class="finput movement-description" rows="3" placeholder="Agregá el detalle del movimiento"></textarea></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fDate">Fecha</label><input type="date" id="fDate" class="finput"></div><div class="fgrp"><label class="flbl" for="fDue">Vencimiento<span class="flbl-opt">opcional</span></label><input type="date" id="fDue" class="finput"><div class="hint">Para tarjetas y servicios</div></div></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="movementPaymentMethod">Medio de pago</label><select class="fsel" id="movementPaymentMethod" onchange="setMovementPaymentCards()"><option value="">Sin indicar</option></select></div><div class="fgrp" id="movementPaymentCardGroup" hidden><label class="flbl" for="movementPaymentCard">Tarjeta<span class="flbl-opt">opcional</span></label><select class="fsel" id="movementPaymentCard"><option value="">Sin elegir tarjeta</option></select></div></div><p class="hint" id="movementPaymentStatus"></p><div class="fgrp"><label class="flbl" for="fAssignee">Asignar a</label><select id="fAssignee" class="fsel"><option value="">Sin asignar</option></select></div><button class="btn-submit" type="button" id="bSubmit" onclick="submitTx()">Agregar movimiento</button><button class="btn-ghost" type="button" id="bDelEdit" onclick="deleteFromEdit()" style="margin-top:10px;display:none;border-color:var(--error-hl);color:var(--error)">Eliminar movimiento</button></div></dialog>
+  <dialog class="overlay finance-drawer" aria-labelledby="mTitle" id="overlay" onclick="handleOvClick(event)" onclose="editId=null"><div class="modal"><div class="modal-hdr"><div style="display:flex;align-items:center"><span class="modal-title" id="mTitle">Nuevo movimiento</span><span class="edit-badge" id="editBadge">Editando</span></div><button class="btn-icon" type="button" onclick="closeModal()" aria-label="Cerrar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div><div class="type-toggle"><button class="type-btn on inc" type="button" id="bInc" onclick="setType('income')">↑ Ingreso</button><button class="type-btn exp" type="button" id="bExp" onclick="setType('expense')">↓ Gasto</button></div><div class="fgrp"><label class="flbl" for="fAmt">Monto ($)</label><input type="number" id="fAmt" class="finput" placeholder="0" min="0" step="1" inputmode="numeric" style="font-size:20px;font-weight:700"></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fCat">Categoría</label><select id="fCat" class="fsel"></select></div><div class="fgrp"><label class="flbl" for="fTitle">Título corto<span class="flbl-opt">opcional</span></label><input type="text" id="fTitle" class="finput" maxlength="60" placeholder="Ej. PedidosYa Market"></div></div><div class="fgrp"><label class="flbl" for="fDesc">Descripción<span class="flbl-opt">opcional</span></label><textarea id="fDesc" class="finput movement-description" rows="3" placeholder="Agregá el detalle del movimiento"></textarea></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="fDate">Fecha</label><input type="date" id="fDate" class="finput"></div><div class="fgrp"><label class="flbl" for="fDue">Vencimiento<span class="flbl-opt">opcional</span></label><input type="date" id="fDue" class="finput"><div class="hint">Para tarjetas y servicios</div></div></div><div class="field-grid"><div class="fgrp"><label class="flbl" for="movementPaymentMethod">Medio de pago</label><select class="fsel" id="movementPaymentMethod" onchange="setMovementPaymentCards()"><option value="">Sin indicar</option></select></div><div class="fgrp" id="movementPaymentCardGroup" hidden><label class="flbl" for="movementPaymentCard">Tarjeta<span class="flbl-opt">opcional</span></label><select class="fsel" id="movementPaymentCard"><option value="">Sin elegir tarjeta</option></select></div></div><div class="fgrp" id="movementPaymentAccountGroup" hidden><label class="flbl" for="movementPaymentAccount">Cuenta de Mercado Pago</label><select class="fsel" id="movementPaymentAccount"><option value="">Sin indicar titular</option></select></div><p class="hint" id="movementPaymentStatus"></p><div class="fgrp"><label class="flbl" for="fAssignee">Asignar a</label><select id="fAssignee" class="fsel"><option value="">Sin asignar</option></select></div><button class="btn-submit" type="button" id="bSubmit" onclick="submitTx()">Agregar movimiento</button><button class="btn-ghost" type="button" id="bDelEdit" onclick="deleteFromEdit()" style="margin-top:10px;display:none;border-color:var(--error-hl);color:var(--error)">Eliminar movimiento</button></div></dialog>
   <script>
     var txs=[],cards=[],statements=[],installments=[],reimbursements=[],accountsPayable=[],budgets=[],budgetSummary=null,dashboardData=null,statementPreviewData=null,selectedInstallmentMonth="",curDate=new Date(),txType="income",editId=null,editingCardId=null,editingInstallmentId=null,currentPanel="summaryPanel",currentUser=null,appBranding={appName:"FinanzasHogar",logoUrl:""},users=[],editingSettingsUserId="",authState={authenticated:false,needsBootstrap:false},quickUnlockState={supported:!!(window.PublicKeyCredential&&navigator.credentials&&typeof navigator.credentials.create==="function"&&typeof navigator.credentials.get==="function"),enabled:false,record:null,pending:false},rememberedLoginState={enabled:false,username:""},inactivityLockState={timeoutMs:5*60*1000,timer:null,bound:false};
     var CATS={income:["Salario","Freelance","Inversión","Alquiler cobrado","Bono","Otro ingreso"],expense:["Supermercado","Comida","Transporte","Servicios","Salud","Educación","Entretenimiento","Ropa","Hogar","Tarjetas","Deudas","Otro gasto"]};
@@ -538,6 +546,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       lastOverviewAt=Date.now();
       setTransactions(data.transactions);
       dashboardData=data.dashboard;
+      setMercadoPagoAccounts(data.paymentAccounts);
       setAssignees(data.assignees);
       setAccountsPayable(data.accountsPayable);
       budgetSummary=data.budgetSummary;
@@ -646,6 +655,8 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       if(assignedUserId!==(previous&&previous.assignedUserId||""))payload.assignedUserId=assignedUserId;
       var paymentMethod=byId("movementPaymentMethod").value,paymentCardId=byId("movementPaymentCardGroup").hidden?"":byId("movementPaymentCard").value;
       if(paymentMethod!==(previous?.paymentMethod||"")||paymentCardId!==(previous?.paymentCardId||"")){payload.paymentMethod=paymentMethod;payload.paymentCardId=paymentCardId}
+      var paymentAccountId=paymentMethod==="mercado_pago"?byId("movementPaymentAccount").value:"";
+      if(paymentAccountId!==(previous?.paymentAccountId||""))payload.paymentAccountId=paymentAccountId;
       if(editId)payload.id=editId;
       btn.disabled=true;btn.textContent="Guardando...";
       try{
@@ -753,7 +764,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     function applyAuthSession(session){authState={authenticated:!!(session&&session.authenticated),needsBootstrap:!!(session&&session.needsBootstrap)};currentUser=session&&session.user?session.user:null;applyBranding(session&&session.branding?session.branding:{});refreshQuickUnlockState(currentUser);var appShell=byId("appShell"),fab=byId("globalFab"),overlay=byId("authOverlay"),loginBox=byId("loginBox"),bootstrapBox=byId("bootstrapBox"),quickUnlockBox=byId("quickUnlockBox"),userChip=byId("currentUserChip"),logoutBtn=byId("logoutBtn"),showApp=authState.authenticated&&!quickUnlockState.pending,showOverlay=!showApp;if(!showApp){window.cardWorkspace?.closeBankPopup();qsa("dialog.finance-drawer[open]").forEach(function(dialog){dialog.close()})}if(appShell)appShell.hidden=!showApp;if(fab)fab.hidden=!showApp;if(overlay)overlay.classList.toggle("hidden",!showOverlay);if(loginBox)loginBox.hidden=authState.needsBootstrap||quickUnlockState.pending||authState.authenticated;if(bootstrapBox)bootstrapBox.hidden=!authState.needsBootstrap;if(quickUnlockBox)quickUnlockBox.hidden=!quickUnlockState.pending;if(userChip)userChip.hidden=!authState.authenticated;if(logoutBtn)logoutBtn.hidden=!authState.authenticated;if(byId("currentUserName"))byId("currentUserName").textContent=currentUser?currentUser.displayName||currentUser.username:"-";if(byId("currentUserRole"))byId("currentUserRole").textContent=currentUser&&currentUser.role==="superadmin"?"superadmin":"usuario";updateQuickUnlockUi();if(!authState.authenticated){setAuthStatus(authState.needsBootstrap?"Definí las claves iniciales para crear a Leandro y Johana.":"Ingresá con tu usuario para abrir la app.","warn")}else if(quickUnlockState.pending){var authSubtitle=byId("authSubtitle");if(authSubtitle)authSubtitle.textContent="Desbloquea este dispositivo para continuar";}else{var authSubtitleReady=byId("authSubtitle");if(authSubtitleReady)authSubtitleReady.textContent="Ingresá para continuar"}}
     function handleAuthRequired(message){overviewSequence++;panelLoads.clear();currentPanel="summaryPanel";authState.authenticated=false;currentUser=null;clearPersonalGoals();resetFinanceView();applyAuthSession({authenticated:false,needsBootstrap:false,branding:appBranding});setAuthStatus(message||"Necesitás iniciar sesión.","error");showLoading(false)}
     async function loadUsers(){if(!currentUser||currentUser.role!=="superadmin")return;users=await requestJson("/api/users")||[];renderUsers()}
-    async function loadSettingsPanelData(){if(!currentUser)return;var payload=await requestJson("/api/settings");applyBranding(payload&&payload.branding?payload.branding:appBranding);updateQuickUnlockUi();if(currentUser.role==="superadmin")await loadUsers()}
+    async function loadSettingsPanelData(){if(!currentUser)return;renderMercadoPagoAccounts();var payload=await requestJson("/api/settings");applyBranding(payload&&payload.branding?payload.branding:appBranding);updateQuickUnlockUi();if(currentUser.role==="superadmin")await loadUsers()}
 
     async function loadPersonalGoals() {
       const ownerId = currentUser?.userId;
@@ -1032,7 +1043,42 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       if(currentUser&&!quickUnlockState.pending&&currentPanel!=="summaryPanel")await loadVisiblePanel(true);
     }
   </script>
-  <script src="/finanzas.js?v=2" defer></script>
+  <dialog class="overlay finance-drawer" id="mercadoPagoDrawer" aria-labelledby="mercadoPagoTitle" onclose="resetMercadoPagoImport()">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2 class="modal-title" id="mercadoPagoTitle">Importar movimientos</h2>
+        <button class="btn-icon" type="button" onclick="this.closest('dialog').close()" aria-label="Cerrar">×</button>
+      </div>
+      <div class="fgrp">
+        <label class="flbl" for="mercadoPagoFile">CSV de Todas las transacciones</label>
+        <input class="finput" id="mercadoPagoFile" type="file" accept=".csv,text/csv" onchange="selectMercadoPagoFile(this.files[0])">
+        <p class="hint">Descargalo desde <a href="https://www.mercadopago.com.ar/developers/es/docs/reports/account-money/panel" target="_blank" rel="noopener">Informes y facturación de Mercado Pago</a>.</p>
+      </div>
+      <div class="fgrp" id="mercadoPagoRemoteGroup" hidden>
+        <label class="flbl" for="mercadoPagoReport">Reportes disponibles en la cuenta</label>
+        <select class="fsel" id="mercadoPagoReport" onchange="selectMercadoPagoReport(this.value)"><option value="">Elegí un reporte</option></select>
+      </div>
+      <p class="hint" id="mercadoPagoConnection" role="status"></p>
+      <button class="btn-ghost" type="button" id="mercadoPagoPreviewBtn" onclick="loadMercadoPagoPreview()" disabled>Ver vista previa</button>
+      <p class="inline-status" id="mercadoPagoStatus" role="status" hidden></p>
+      <section class="mp-review" id="mercadoPagoReview" aria-label="Revisar movimientos" hidden>
+        <p class="hint" id="mercadoPagoExcluded"></p>
+        <div class="toolbar mp-review-toolbar">
+          <button class="mini-btn" type="button" id="mercadoPagoSelectPage" onclick="selectMercadoPagoPage()">Seleccionar nuevos de esta página</button>
+          <button class="mini-btn" type="button" onclick="clearMercadoPagoSelection()">Limpiar selección</button>
+        </div>
+        <div id="mercadoPagoRows" onchange="changeMercadoPagoRow(event)"></div>
+        <div class="toolbar mp-review-toolbar" id="mercadoPagoPagination">
+          <button class="mini-btn" type="button" id="mercadoPagoPrev" onclick="changeMercadoPagoPage(-1)">Anterior</button>
+          <span id="mercadoPagoPageLabel" aria-live="polite"></span>
+          <button class="mini-btn" type="button" id="mercadoPagoNext" onclick="changeMercadoPagoPage(1)">Siguiente</button>
+        </div>
+        <button class="btn-submit" type="button" id="mercadoPagoCommitBtn" onclick="saveMercadoPagoImport()" disabled>Importar seleccionados</button>
+      </section>
+    </div>
+  </dialog>
+  <script src="/finanzas.js?v=3" defer></script>
+  <script src="/mercado-pago.js?v=1" defer></script>
   <script src="/tarjetas.js?v=4" defer></script>
 </body>
 </html>

@@ -237,6 +237,9 @@ El workflow ejecuta:
 - `GET /api/reimbursements`
 - `POST /api/reimbursements`
 - `PATCH /api/reimbursements`
+- `GET /api/mercado-pago/reports?accountId=mp-leandro` lista los reportes CSV listos de la cuenta configurada.
+- `POST /api/mercado-pago/import/preview` devuelve una vista previa sin guardar movimientos.
+- `POST /api/mercado-pago/import/commit` guarda hasta 100 movimientos elegidos en la vista previa.
 
 ## Contrato de datos base
 
@@ -261,6 +264,24 @@ Notas:
 - `dueDate` se conserva aunque este vacio.
 - Las fechas vacias se devuelven como string vacio.
 - Si existen columnas extra en el sheet, no se rompen las operaciones de update.
+- `paymentAccountId` identifica a la cuenta usada para pagar. Puede ser `mp-leandro`, `mp-johana` o vacío. La columna se agrega al final de `Transacciones` en el primer registro asociado con una cuenta.
+
+## Mercado Pago
+
+En **Configuración → Mercado Pago**, un superadmin puede importar un CSV del reporte **Todas las transacciones** para **Leandro Mercado** o **Johana Zamudio**. La vista previa usa el neto en ARS y la fecha de aprobación en hora argentina. Hace falta seleccionar los movimientos antes de guardarlos. Los egresos con tarjeta, las transferencias identificables y las operaciones que requieren otra conciliación quedan fuera de la importación. Las devoluciones importables conservan el signo del neto. El importador marca posibles coincidencias por fecha, importe y tipo y bloquea reimportaciones con la misma identidad de Mercado Pago.
+
+Para consultar reportes directamente, configurá estas variables o secretos en Cloudflare para las cuentas que quieras conectar:
+
+| Cuenta | Secret del Worker | ID de usuario en Mercado Pago |
+| --- | --- | --- |
+| Leandro Mercado | `MERCADO_PAGO_LEANDRO_TOKEN` | `MERCADO_PAGO_LEANDRO_USER_ID` |
+| Johana Zamudio | `MERCADO_PAGO_JOHANA_TOKEN` | `MERCADO_PAGO_JOHANA_USER_ID` |
+
+Usá una credencial de producción autorizada para reportes de cada cuenta. El Worker verifica la identidad y el país antes de consultar la API. Podés omitir estas variables y usar CSV. La consulta directa lee reportes ya generados. Cada cuenta puede programar su generación en Mercado Pago.
+
+Las rutas de importación requieren una sesión de superadmin. La vista previa recibe `{ accountId, source }`, con `source` de tipo `{ kind: "csv", csv }` o `{ kind: "report", fileName }`. Para confirmar, enviá el mismo origen con `selection: [{ id, category, confirmSimilar? }]`. Los movimientos confirmados aparecen en Inicio y Movimientos con su cuenta. También podés indicar la cuenta manualmente al elegir Mercado Pago como medio de pago.
+
+[Reportes de Todas las transacciones de Mercado Pago](https://www.mercadopago.com.ar/developers/es/docs/reports/account-money/introduction)
 
 ## Como funciona la autenticacion Google
 

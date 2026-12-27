@@ -44,6 +44,7 @@ function resetFinanceView() {
   setVal("transactionRange", "month");
   setVal("transactionPersonFilter", "");
   setVal("transactionTypeFilter", "");
+  setVal("transactionPaymentAccountFilter", "");
 }
 
 function uiIcon(name) {
@@ -220,7 +221,9 @@ function movementPayment(movement) {
   const linkedType = card?.cardType ? `${card.cardType}_card` : "";
   const method = link ? linkedType || (movement.paymentMethod?.endsWith("_card") ? movement.paymentMethod : "card")
     : movement.paymentMethod || paymentHint(movement);
-  const label = card?.label || (method === "card" ? "Tarjeta" : movementPaymentLabels[method]);
+  const account = method === "mercado_pago" ? mercadoPagoAccounts.find((item) => item.id === movement.paymentAccountId) : null;
+  const label = card?.label || (account ? `${account.provider} · ${account.holder}`
+    : method === "card" ? "Tarjeta" : movementPaymentLabels[method]);
   const isCredit = method === "credit_card" || method === "card";
   const summary = link && isCredit ? movementSummaryLabels[link.summary] : isCredit ? "Resumen sin vincular" : "";
   return { label: label || (movement.type === "expense" ? "Medio de pago sin indicar" : ""), summary };
@@ -241,6 +244,9 @@ function setMovementPaymentCards(cardId = "") {
   cardSelect.replaceChildren(new Option("Sin elegir tarjeta", ""), ...cards.map((card) => new Option(card.label, card.cardId)));
   if (isCard && cardId && !cards.some((card) => card.cardId === cardId)) cardSelect.add(new Option("Tarjeta guardada", cardId));
   cardSelect.value = isCard ? cardId : "";
+  const accountGroup = byId("movementPaymentAccountGroup");
+  accountGroup.hidden = method !== "mercado_pago" || !mercadoPagoAccounts.length;
+  if (accountGroup.hidden) setVal("movementPaymentAccount", "");
 }
 
 function setMovementPaymentForm(movement) {
@@ -248,6 +254,7 @@ function setMovementPaymentForm(movement) {
   methodSelect.replaceChildren(new Option("Sin indicar", ""), ...Object.entries(movementPaymentLabels).map(([key,label]) => new Option(label,key)));
   methodSelect.value = movement?.paymentMethod || "";
   setMovementPaymentCards(movement?.paymentCardId);
+  setVal("movementPaymentAccount", movement?.paymentAccountId || "");
   const payment = movement && movementPayment(movement);
   byId("movementPaymentStatus").textContent = payment?.summary || "";
 }
@@ -274,6 +281,7 @@ function renderList() {
   const search = byId("transactionSearch").value.trim().toLocaleLowerCase("es");
   const personFilter = byId("transactionPersonFilter").value;
   const typeFilter = byId("transactionTypeFilter").value;
+  const paymentAccountFilter = byId("transactionPaymentAccountFilter").value;
   const range = byId("transactionRange").value;
   const today = new Date();
   const now = localDateKey(today);
@@ -282,6 +290,7 @@ function renderList() {
   const rows = txs.filter(movement =>
     (!categorySelect.value || movement.category === categorySelect.value) &&
     (!typeFilter || movement.type === typeFilter) &&
+    (!paymentAccountFilter || movement.paymentAccountId === paymentAccountFilter) &&
     (!personFilter || (personFilter === "unassigned" ? !movement.assignedUserId : movement.assignedUserId === personFilter)) &&
     (range !== "month" || movement.date.startsWith(activeYearMonth() + "-")) &&
     (!since || (movement.date >= since && movement.date <= now)) &&

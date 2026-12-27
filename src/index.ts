@@ -1,10 +1,16 @@
-import { Context, Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
+import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { createSessionToken, SESSION_COOKIE_NAME, sessionMaxAgeSeconds, verifySessionToken } from "./lib/auth";
 import { runParserSmokeTests } from "./lib/pdf-statements";
+import { paymentAccounts, validatePaymentAccount } from "./lib/payment-accounts";
+import {
+  commitMercadoPagoImport, listMercadoPagoReports, maxMercadoPagoRequestBytes, mercadoPagoAccountInput,
+  mercadoPagoCommitInput, mercadoPagoPreviewInput, previewMercadoPagoImport
+} from "./lib/mercado-pago";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
@@ -100,7 +106,7 @@ app.get("/", async (c) => {
 });
 
 app.on("GET", [
-  "/finanzas.css", "/finanzas.js", "/tarjetas.js", "/tarjetas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg",
+  "/finanzas.css", "/finanzas.js", "/mercado-pago.js", "/tarjetas.js", "/tarjetas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg",
   "/card-logos/bna.png", "/card-logos/santander.jpg", "/card-logos/naranja-x.png", "/card-logos/mercado-pago.jpg", "/card-logos/visa.png"
 ], (c) => c.env.ASSETS.fetch(c.req.raw));
 
@@ -283,7 +289,7 @@ app.get("/api/overview", async (c) => {
     transactions.then((items) => summarizeBudgets(env, items, month))
   ]);
   c.header("Cache-Control", "private, no-store");
-  return c.json({ transactions: movements, dashboard, assignees, accountsPayable, budgetSummary });
+  return c.json({ transactions: movements, dashboard, assignees, accountsPayable, budgetSummary, paymentAccounts });
 });
 
 app.get("/api/transactions", async (c) => {
@@ -321,9 +327,11 @@ app.post("/api/transactions", async (c) => {
     return c.json({ error: "La persona asignada no está activa." }, 400);
   }
 
+  const paymentAccount = validatePaymentAccount(payload.paymentAccountId, payload.paymentMethod);
   const transaction = await createTransaction(c.env, {
     ...input.value,
-    ...await validateMovementPayment(c.env,payload.paymentMethod,payload.paymentCardId),
+    ...await validateMovementPayment(c.env, paymentAccount.paymentAccountId ? "mercado_pago" : payload.paymentMethod, payload.paymentCardId),
+    ...paymentAccount,
     id: Date.now().toString(),
     createdAt: new Date().toISOString()
   });
@@ -348,8 +356,11 @@ app.patch("/api/transactions", async (c) => {
     return c.json({ error: "La persona asignada no está activa." }, 400);
   }
 
+  const paymentAccount = validatePaymentAccount(payload.paymentAccountId, payload.paymentMethod);
   const transaction = await updateTransaction(c.env, {
-    ...input.value, ...await validateMovementPayment(c.env,payload.paymentMethod,payload.paymentCardId)
+    ...input.value,
+    ...await validateMovementPayment(c.env, paymentAccount.paymentAccountId ? "mercado_pago" : payload.paymentMethod, payload.paymentCardId),
+    ...paymentAccount
   });
 
   if (!transaction) {
@@ -1074,6 +1085,38 @@ app.patch("/api/users/:id", async (c) => {
   }
 
   return c.json(toPublicUser(user));
+});
+
+app.use("/api/mercado-pago/*", async (c, next) => {
+  const guard = requireSuperadmin(c);
+  if (guard) return guard;
+  const origin = c.req.header("Origin");
+  if (origin && origin !== new URL(c.req.url).origin) return c.json({ error: "Origen no permitido." }, 403);
+  c.header("Cache-Control", "private, no-store");
+  await next();
+});
+
+app.get("/api/mercado-pago/reports", async (c) => {
+  const account = mercadoPagoAccountInput.safeParse(c.req.query("accountId"));
+  if (!account.success) return c.json({ error: "Elegí una cuenta de Mercado Pago." }, 400);
+  return c.json(await listMercadoPagoReports(c.env, account.data));
+});
+
+app.use("/api/mercado-pago/import/*", bodyLimit({
+  maxSize: maxMercadoPagoRequestBytes,
+  onError: (c) => c.json({ error: "El reporte es demasiado grande. Generá un CSV para un período más corto." }, 413)
+}));
+
+app.post("/api/mercado-pago/import/preview", async (c) => {
+  const input = mercadoPagoPreviewInput.safeParse(await safeJson(c));
+  if (!input.success) return c.json({ error: "Elegí una cuenta y un reporte CSV válido." }, 400);
+  return c.json(await previewMercadoPagoImport(c.env, input.data));
+});
+
+app.post("/api/mercado-pago/import/commit", async (c) => {
+  const input = mercadoPagoCommitInput.safeParse(await safeJson(c));
+  if (!input.success) return c.json({ error: "Seleccioná de 1 a 100 movimientos válidos para importar." }, 400);
+  return c.json(await commitMercadoPagoImport(c.env, input.data));
 });
 
 app.get("/api/settings", async (c) => {

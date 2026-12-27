@@ -177,6 +177,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .finance-drawer:not([open]), dialog.finance-drawer.overlay:not([open]) { display: none; }
 .finance-drawer[open], dialog.finance-drawer.overlay[open] { display: block; animation: finance-drawer-in 180ms ease-out; }
 .finance-drawer::backdrop { background: rgb(11 22 24 / 48%); }
+.mp-settings-heading { justify-content: flex-start; gap: 10px; }
+.mp-settings-heading img { border-radius: 6px; object-fit: contain; }
+.mp-review { margin-top: 16px; }
+.mp-review-toolbar { align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.mp-import-row { padding: 12px 0; border-top: 1px solid var(--divider); }
+.mp-import-checkbox { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.mp-import-checkbox input { display: block; width: 18px; height: 18px; accent-color: var(--primary); }
+.mp-import-checkbox small { display: block; color: var(--text-m); overflow-wrap: anywhere; }
+.mp-import-note { margin-top: 6px; }
+.mp-import-category { margin-top: 8px; }
 .finance-drawer.overlay .modal { width: 100%; max-width: none; max-height: none; min-height: 100%; border-radius: 0; overflow: visible; transform: none; padding: 20px 20px 32px; }
 @keyframes finance-drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .finance-drawer[open], dialog.finance-drawer.overlay[open] { animation: none; } }
@@ -260,7 +270,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .comparison-table th:first-child { text-align: left; }
 .comparison-table tr:last-child td, .comparison-table tbody tr:last-child th { border-bottom: 0; }
 
-.activity-filters { display: grid; grid-template-columns: minmax(150px,1.8fr) repeat(4,minmax(105px,1fr)); gap: 8px; margin: 12px 0 16px; }
+.activity-filters { display: grid; grid-template-columns: minmax(150px,1.8fr) repeat(5,minmax(105px,1fr)); gap: 8px; margin: 12px 0 16px; }
 .activity-filters .finput, .activity-filters .fsel { min-height: 40px; min-width: 0; width: 100%; font-size: 13px; }
 .activity-table-head, .activity-row { display: grid; grid-template-columns: minmax(83px,.7fr) minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr) minmax(105px,.95fr); align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; }
 .activity-table-head { background: var(--surface-off); border-radius: 8px; color: var(--text-m); font-weight: 700; }

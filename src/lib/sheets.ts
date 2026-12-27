@@ -159,6 +159,56 @@ export async function createAgentTransaction(
   return rowToTransaction(headers, row);
 }
 
+export async function importTransactions(env: Env, records: (CreateTransactionInput & { id: string })[]) {
+  if (!records.length) return { imported: 0, skipped: 0 };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const snapshot = await getSheetSnapshot(env);
+    const idColumn = snapshot.headers.indexOf("id");
+    const existing = new Set(snapshot.rows.map((row) => row[idColumn]));
+    const pending = records.filter((record) => !existing.has(record.id));
+    if (!pending.length) return { imported: 0, skipped: records.length };
+
+    const [headers, sheetId] = await Promise.all([
+      transactionWriteHeaders(env, snapshot.headers, pending[0]),
+      getSheetId(env)
+    ]);
+    const createdAt = new Date().toISOString();
+    const rows = pending.map((record) => ({
+      values: buildRowValues(headers, { ...record, createdAt }).map((value, index) => ({
+        userEnteredValue: headers[index] === "amount" ? { numberValue: record.amount } : { stringValue: value }
+      }))
+    }));
+    // A concurrent import cannot append a row without creating its unique marker in the same batch.
+    const markers = pending.map(({ id }) => ({
+      createDeveloperMetadata: {
+        developerMetadata: {
+          metadataId: (parseInt(id.slice(3, 11), 16) & 0x7fffffff) || 1,
+          metadataKey: "finanzas_hogar_mercado_pago",
+          metadataValue: id,
+          location: { spreadsheet: true },
+          visibility: "PROJECT"
+        }
+      }
+    }));
+    try {
+      await sheetsRequest(env, ":batchUpdate", "sheet-write", {
+        method: "POST",
+        body: JSON.stringify({
+          requests: [...markers, { appendCells: { sheetId, fields: "userEnteredValue", rows } }]
+        })
+      });
+      return { imported: pending.length, skipped: records.length - pending.length };
+    } catch (error) {
+      const latest = await getSheetSnapshot(env);
+      const latestIdColumn = latest.headers.indexOf("id");
+      const saved = new Set(latest.rows.map((row) => row[latestIdColumn]));
+      if (pending.every((record) => saved.has(record.id))) return { imported: 0, skipped: records.length };
+      if (attempt || !pending.some((record) => saved.has(record.id))) throw error;
+    }
+  }
+  throw new AppError("sheet-write", "No se pudo completar la importación. Volvé a abrir la vista previa.");
+}
+
 function validateAgentRetry(record: TransactionRecord, input: CreateTransactionInput): TransactionRecord {
   if (record.type !== input.type || record.amount !== input.amount || record.category !== input.category ||
       (input.title !== undefined && record.title !== input.title) ||
@@ -303,8 +353,10 @@ export async function updateTransaction(
 }
 
 async function transactionWriteHeaders(env: Env, headers: string[], input: Partial<MovementPayment> & { assignedUserId?: string; title?: string }): Promise<string[]> {
-  if (!input.assignedUserId && !input.title && !input.paymentMethod) return headers;
-  const optional = input.paymentMethod ? [ASSIGNEE_HEADER, "title", "paymentMethod", "paymentCardId"] : [ASSIGNEE_HEADER, "title"];
+  if (!input.assignedUserId && !input.title && !input.paymentMethod && !input.paymentAccountId) return headers;
+  const optional = input.paymentMethod || input.paymentAccountId
+    ? [ASSIGNEE_HEADER, "title", "paymentMethod", "paymentCardId", ...(input.paymentAccountId ? ["paymentAccountId"] : [])]
+    : [ASSIGNEE_HEADER, "title"];
   const missing = optional.filter((header) => !headers.includes(header));
   for (const [index, header] of missing.entries()) await appendHeader(env, headers.length + index + 1, header);
   return [...headers, ...missing];
@@ -620,7 +672,8 @@ function rowToTransaction(headers: string[], row: string[]): TransactionRecord {
     dueDate: stringValue(record.dueDate),
     assignedUserId: stringValue(record.assignedUserId),
     paymentMethod: isPaymentMethod(record.paymentMethod) ? record.paymentMethod : "",
-    paymentCardId: stringValue(record.paymentCardId)
+    paymentCardId: stringValue(record.paymentCardId),
+    paymentAccountId: stringValue(record.paymentAccountId)
   };
 }
 
