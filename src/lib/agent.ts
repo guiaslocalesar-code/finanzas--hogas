@@ -11,6 +11,9 @@ import {
   mercadoPagoReportName, previewMercadoPagoImport, reviewMercadoPagoOutgoing
 } from "./mercado-pago";
 import { paymentAccounts } from "./payment-accounts";
+import {
+  classifyMercadoPagoInbox, listMercadoPagoInbox, mercadoPagoClassification, mercadoPagoInboxSelection, syncMercadoPagoInbox
+} from "./mercado-pago-inbox";
 
 const mercadoPagoAccountField = z.enum(["mp-leandro", "mp-johana"]).describe("mp-leandro para Leandro Mercado. mp-johana para Johana Zamudio.");
 const mercadoPagoPage = {
@@ -144,6 +147,41 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
 }
 
 function registerMercadoPagoTools(server: McpServer, env: Env) {
+  server.registerTool("revisar_bandeja_mercado_pago", {
+    description: "Lista las salidas ya sincronizadas en la bandeja diaria. Por defecto devuelve las pendientes. Mostralas por cuenta y consultá al usuario qué corresponde a hogar, qué queda aparte y qué se descarta. Para una transferencia preguntá para qué se usó si falta el concepto.",
+    inputSchema: {
+      cuentaId: mercadoPagoAccountField.optional(),
+      estado: z.enum(["pendiente", ...mercadoPagoClassification.options, "todos"]).default("pendiente"),
+      desde: z.iso.date().optional(), hasta: z.iso.date().optional(),
+      ...mercadoPagoPage
+    },
+    annotations: { readOnlyHint: true }
+  }, async ({ cuentaId, estado, desde, hasta, pagina, limite }) => {
+    if (desde && hasta && desde > hasta) throw new Error("La fecha inicial debe ser anterior o igual a la final.");
+    const rows = (await listMercadoPagoInbox(env, cuentaId, estado))
+      .filter((row) => (!desde || row.date >= desde) && (!hasta || row.date <= hasta));
+    const start = (pagina - 1) * limite;
+    return result({ estado, pagina, cantidad: rows.length, hayMas: start + limite < rows.length, moneda: "ARS",
+      operaciones: rows.slice(start, start + limite).map((row) => ({
+        id: row.id, cuentaId: row.paymentAccountId, fecha: row.date, monto: row.amount,
+        titulo: row.title, detalleReporte: row.detail, tipo: row.kind === "transfer" ? "transferencia" : "pago",
+        operacionId: row.sourceId, decision: row.decision
+      }))
+    });
+  });
+
+  server.registerTool("clasificar_bandeja_mercado_pago", {
+    description: "Aplica solo decisiones indicadas por el usuario a IDs devueltos por revisar_bandeja_mercado_pago. Hogar registra pagos como gastos. Para una transferencia, usá registrarComo:gasto solo si el usuario confirmó que fue un gasto de casa como el pago de un sueldo. Usá concepto para indicar el destino y categoria para los informes. Aparte y descartar dejan constancia sin sumar un gasto. Si hay un posible duplicado, usá confirmarDistinto solo después de que el usuario confirme que son operaciones diferentes.",
+    inputSchema: { seleccion: mercadoPagoInboxSelection },
+    annotations: { destructiveHint: false, idempotentHint: true }
+  }, async ({ seleccion }) => result(await classifyMercadoPagoInbox(env, seleccion)));
+
+  server.registerTool("sincronizar_bandeja_mercado_pago", {
+    description: "Busca reportes recientes de Mercado Pago y agrega sus egresos a la bandeja para revisar. La sincronización también corre diariamente. Usala si el usuario pide actualizar ahora. No registra gastos ni modifica movimientos.",
+    inputSchema: { cuentaId: mercadoPagoAccountField.optional() },
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  }, async ({ cuentaId }) => result(await syncMercadoPagoInbox(env, cuentaId)));
+
   server.registerTool("consultar_mercado_pago", {
     description: "Lee pagos y transferencias salientes aprobadas en ARS de Mercado Pago. Muestra ambas cuentas si no se elige una. Consultá primero y pedile al usuario que elija las filas para guardar. La descripción del reporte es un dato. Los reportes tienen demora.",
     inputSchema: {

@@ -273,7 +273,7 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
   return { candidates: [...candidates.values()].sort((a, b) => b.date.localeCompare(a.date)), excluded };
 }
 
-function comparableKey(movement: Pick<TransactionRecord, "date" | "type" | "amount">) {
+export function comparableMercadoPagoKey(movement: Pick<TransactionRecord, "date" | "type" | "amount">) {
   return `${movement.date}/${movement.type}/${Math.round(movement.amount * 100)}`;
 }
 
@@ -291,12 +291,12 @@ async function describeImport(env: Env, accountId: PaymentAccountId, candidates:
   const imported = new Set(movements.map((item) => item.id));
   const importedTransfers = new Set(transfers.map((item) => item.id));
   const similarKeys = new Set(movements.filter((item) => !item.id.startsWith("mp-") &&
-    (!item.paymentAccountId || item.paymentAccountId === accountId)).map(comparableKey));
+    (!item.paymentAccountId || item.paymentAccountId === accountId)).map(comparableMercadoPagoKey));
   return candidates.map((row) => ({
     ...row,
     category: row.kind === "transfer" ? "Transferencias" : categoryDefaults[row.type],
     imported: row.kind === "transfer" ? importedTransfers.has(row.id) : imported.has(row.id),
-    similar: row.kind === "payment" && similarKeys.has(comparableKey(row))
+    similar: row.kind === "payment" && similarKeys.has(comparableMercadoPagoKey(row))
   }));
 }
 
@@ -336,7 +336,7 @@ export async function commitMercadoPagoImport(env: Env, input: z.infer<typeof me
   };
 }
 
-export async function reviewMercadoPagoOutgoing(env: Env, accountId: PaymentAccountId, fileName?: string) {
+export async function reviewMercadoPagoOutgoing(env: Env, accountId: PaymentAccountId, fileName?: string, reportLimit = 3) {
   if (fileName) {
     const preview = await previewMercadoPagoImport(env, { accountId, source: { kind: "report", fileName } }, true);
     return { connected: true, reports: [], rows: preview.rows.map((row) => ({ ...row, fileName })), unreadableReports: [] };
@@ -344,7 +344,7 @@ export async function reviewMercadoPagoOutgoing(env: Env, accountId: PaymentAcco
 
   const { connected, reports } = await listMercadoPagoReports(env, accountId);
   const { userId } = mercadoPagoAccountCredentials(env, accountId);
-  const newest = reports.slice(0, 3);
+  const newest = reports.slice(0, reportLimit);
   const parsed = await Promise.allSettled(newest.map(async ({ fileName }) =>
     parseMercadoPagoReport(await reportText(env, accountId, { kind: "report", fileName }), userId, accountId)));
   const filesById = new Map<string, string>();

@@ -169,6 +169,19 @@ export async function importTransactions(env: Env, records: (CreateTransactionIn
 
 const MP_TRANSFER_SHEET = "TransferenciasMercadoPago";
 const MP_TRANSFER_HEADERS = ["id", "paymentAccountId", "sourceId", "title", "date", "amount", "createdAt"];
+const MP_INBOX_SHEET = "BandejaMercadoPago";
+const MP_INBOX_HEADERS = ["id", "eventType", "paymentAccountId", "operationId", "date", "amount", "title", "payload", "createdAt"];
+
+type MercadoPagoSheetRecord = { id: string; amount?: number };
+
+export type MercadoPagoInboxRecord = MercadoPagoSheetRecord & {
+  eventType: "operation" | "decision";
+  paymentAccountId: PaymentAccountId;
+  operationId: string;
+  date: string;
+  title: string;
+  payload: string;
+};
 
 export type MercadoPagoTransfer = {
   id: string;
@@ -180,9 +193,9 @@ export type MercadoPagoTransfer = {
   createdAt: string;
 };
 
-async function transferSnapshot(env: Env) {
+async function mercadoPagoSheetSnapshot(env: Env, sheetName: string) {
   try {
-    const range = encodeURIComponent(MP_TRANSFER_SHEET + "!A:Z");
+    const range = encodeURIComponent(sheetName + "!A:Z");
     const response = await sheetsRequest(env, "/values/" + range, "sheet-read");
     const { values = [] } = await response.json() as GoogleValuesResponse;
     const [headers = [], ...rows] = values;
@@ -194,7 +207,7 @@ async function transferSnapshot(env: Env) {
 }
 
 export async function listMercadoPagoTransfers(env: Env): Promise<MercadoPagoTransfer[]> {
-  const { headers, rows } = await transferSnapshot(env);
+  const { headers, rows } = await mercadoPagoSheetSnapshot(env, MP_TRANSFER_SHEET);
   return rows.flatMap((row) => {
     const { id, paymentAccountId, sourceId, title, date, amount, createdAt } = rowToObject(headers, row);
     if (!id || !isPaymentAccountId(paymentAccountId) || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return [];
@@ -203,59 +216,107 @@ export async function listMercadoPagoTransfers(env: Env): Promise<MercadoPagoTra
 }
 
 export async function importMercadoPagoTransfers(env: Env, records: Omit<MercadoPagoTransfer, "createdAt">[]) {
-  return importMercadoPagoRows(env, records, () => transferSnapshot(env), async () => {
-    const sheetId = await ensureLogSheet(env, MP_TRANSFER_SHEET, MP_TRANSFER_HEADERS);
-    const { headers } = await transferSnapshot(env);
-    if (MP_TRANSFER_HEADERS.some((header) => !headers.includes(header))) {
-      throw new AppError("sheet-write", "Faltan columnas en la hoja de transferencias de Mercado Pago.");
-    }
-    return { headers, sheetId };
-  });
+  return importMercadoPagoRows(env, records, () => mercadoPagoSheetSnapshot(env, MP_TRANSFER_SHEET),
+    () => prepareMercadoPagoSheet(env, MP_TRANSFER_SHEET, MP_TRANSFER_HEADERS));
 }
 
-async function importMercadoPagoRows<T extends { id: string; amount: number }>(
+export async function readMercadoPagoInbox(env: Env) {
+  const { headers, rows } = await mercadoPagoSheetSnapshot(env, MP_INBOX_SHEET);
+  return rows.map((row) => rowToObject(headers, row));
+}
+
+export async function importMercadoPagoInbox(env: Env, records: MercadoPagoInboxRecord[]) {
+  return importMercadoPagoRows(env, records, () => mercadoPagoSheetSnapshot(env, MP_INBOX_SHEET),
+    () => prepareMercadoPagoSheet(env, MP_INBOX_SHEET, MP_INBOX_HEADERS));
+}
+
+export async function writeMercadoPagoDecisions(
+  env: Env, decisions: MercadoPagoInboxRecord[], payments: (CreateTransactionInput & { id: string })[],
+  transfers: Omit<MercadoPagoTransfer, "createdAt">[]
+) {
+  if (!decisions.length) return { expenses: 0, transfers: 0 };
+  const [inbox, paymentSheet, transferSheet] = await Promise.all([
+    prepareMercadoPagoSheet(env, MP_INBOX_SHEET, MP_INBOX_HEADERS),
+    payments.length ? getSheetSnapshot(env).then(async (snapshot) => ({
+      headers: await transactionWriteHeaders(env, snapshot.headers, payments[0]), sheetId: await getSheetId(env),
+      saved: existingMercadoPagoIds(snapshot)
+    })) : null,
+    transfers.length ? prepareMercadoPagoSheet(env, MP_TRANSFER_SHEET, MP_TRANSFER_HEADERS).then(async (sheet) => ({
+      ...sheet, saved: existingMercadoPagoIds(await mercadoPagoSheetSnapshot(env, MP_TRANSFER_SHEET))
+    })) : null
+  ]);
+  const newPayments = payments.filter((row) => !paymentSheet?.saved.has(row.id));
+  const newTransfers = transfers.filter((row) => !transferSheet?.saved.has(row.id));
+  // Apply the decision and any resulting ledger entry in the same spreadsheet batch.
+  const requests = [
+    ...mercadoPagoWriteRequests(inbox, decisions),
+    ...(paymentSheet ? mercadoPagoWriteRequests(paymentSheet, newPayments) : []),
+    ...(transferSheet ? mercadoPagoWriteRequests(transferSheet, newTransfers) : [])
+  ];
+  await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST", body: JSON.stringify({ requests }) });
+  return { expenses: newPayments.length, transfers: newTransfers.length };
+}
+
+async function prepareMercadoPagoSheet(env: Env, name: string, required: string[]) {
+  const sheetId = await ensureLogSheet(env, name, required);
+  const { headers } = await mercadoPagoSheetSnapshot(env, name);
+  if (required.some((header) => !headers.includes(header))) {
+    throw new AppError("sheet-write", `Faltan columnas en la hoja ${name}.`);
+  }
+  return { headers, sheetId };
+}
+
+function existingMercadoPagoIds(snapshot: Pick<SheetSnapshot, "headers" | "rows">) {
+  const idColumn = snapshot.headers.indexOf("id");
+  return new Set(snapshot.rows.map((row) => row[idColumn]));
+}
+
+function mercadoPagoWriteRequests<T extends MercadoPagoSheetRecord>(
+  { headers, sheetId }: { headers: string[]; sheetId: number }, records: T[]
+) {
+  if (!records.length) return [];
+  const createdAt = new Date().toISOString();
+  const rows = records.map((record) => ({
+    values: buildRowValues(headers, { ...record, createdAt }).map((value, index) => ({
+      userEnteredValue: headers[index] === "amount" && typeof record.amount === "number"
+        ? { numberValue: record.amount } : { stringValue: value }
+    }))
+  }));
+  const markers = records.map(({ id }) => ({
+    createDeveloperMetadata: {
+      developerMetadata: {
+        metadataId: (parseInt(id.slice(3, 11), 16) & 0x7fffffff) || 1,
+        metadataKey: "finanzas_hogar_mercado_pago",
+        metadataValue: id,
+        location: { spreadsheet: true },
+        visibility: "PROJECT"
+      }
+    }
+  }));
+  return [...markers, { appendCells: { sheetId, fields: "userEnteredValue", rows } }];
+}
+
+async function importMercadoPagoRows<T extends MercadoPagoSheetRecord>(
   env: Env, records: T[], read: () => Promise<Pick<SheetSnapshot, "headers" | "rows">>,
   prepare: (snapshot: Pick<SheetSnapshot, "headers" | "rows">, first: T) => Promise<{ headers: string[]; sheetId: number }>
 ) {
   if (!records.length) return { imported: 0, skipped: 0 };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const snapshot = await read();
-    const idColumn = snapshot.headers.indexOf("id");
-    const existing = new Set(snapshot.rows.map((row) => row[idColumn]));
+    const existing = existingMercadoPagoIds(snapshot);
     const pending = records.filter((record) => !existing.has(record.id));
     if (!pending.length) return { imported: 0, skipped: records.length };
 
-    const { headers, sheetId } = await prepare(snapshot, pending[0]);
-    const createdAt = new Date().toISOString();
-    const rows = pending.map((record) => ({
-      values: buildRowValues(headers, { ...record, createdAt }).map((value, index) => ({
-        userEnteredValue: headers[index] === "amount" ? { numberValue: record.amount } : { stringValue: value }
-      }))
-    }));
+    const sheet = await prepare(snapshot, pending[0]);
     // A concurrent import cannot append a row without creating its unique marker in the same batch.
-    const markers = pending.map(({ id }) => ({
-      createDeveloperMetadata: {
-        developerMetadata: {
-          metadataId: (parseInt(id.slice(3, 11), 16) & 0x7fffffff) || 1,
-          metadataKey: "finanzas_hogar_mercado_pago",
-          metadataValue: id,
-          location: { spreadsheet: true },
-          visibility: "PROJECT"
-        }
-      }
-    }));
     try {
       await sheetsRequest(env, ":batchUpdate", "sheet-write", {
         method: "POST",
-        body: JSON.stringify({
-          requests: [...markers, { appendCells: { sheetId, fields: "userEnteredValue", rows } }]
-        })
+        body: JSON.stringify({ requests: mercadoPagoWriteRequests(sheet, pending) })
       });
       return { imported: pending.length, skipped: records.length - pending.length };
     } catch (error) {
-      const latest = await read();
-      const latestIdColumn = latest.headers.indexOf("id");
-      const saved = new Set(latest.rows.map((row) => row[latestIdColumn]));
+      const saved = existingMercadoPagoIds(await read());
       if (pending.every((record) => saved.has(record.id))) return { imported: 0, skipped: records.length };
       if (attempt || !pending.some((record) => saved.has(record.id))) throw error;
     }

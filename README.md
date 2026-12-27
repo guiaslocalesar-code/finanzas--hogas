@@ -291,6 +291,16 @@ Las herramientas usan el mismo MCP autenticado por Bearer en `/mcp`.
 
 Activá la generación periódica de **Todas las transacciones** en cada cuenta para que Cabeza encuentre nuevos reportes sin subir archivos. La consulta depende de las operaciones aprobadas y de los tipos que Mercado Pago entregue para esa cuenta. El filtro excluye cobros entrantes, devoluciones y extracciones en efectivo. Los consumos con tarjeta siguen el circuito de Tarjetas. El MCP lee reportes y registra operaciones existentes.
 
+### Bandeja diaria de Mercado Pago
+
+El Worker sincroniza a las **9:00 de Argentina** los pagos y transferencias salientes aprobadas de las cuentas conectadas. Examina hasta siete reportes recientes y agrega las operaciones de los últimos siete días a `BandejaMercadoPago`. Los pendientes permanecen en la bandeja hasta que se clasifican. Un reporte publicado con demora se puede incorporar en la siguiente ejecución.
+
+- `revisar_bandeja_mercado_pago` devuelve los pendientes por defecto. Admite cuenta, fechas, estado y paginación.
+- `clasificar_bandeja_mercado_pago` recibe los IDs de bandeja elegidos por el usuario, una clasificación (`hogar`, `aparte` o `descartar`) y, si corresponde, `concepto` y `categoria`. Los pagos de hogar se guardan como gastos. Una transferencia de hogar se guarda sin sumar a los gastos, salvo que el usuario indique explícitamente `registrarComo: "gasto"`, por ejemplo al haber pagado un sueldo. Aparte y descartar quedan registrados únicamente en la bandeja.
+- `sincronizar_bandeja_mercado_pago` adelanta la lectura de reportes sin registrar gastos.
+
+La bandeja conserva la referencia al reporte y a la operación original. La clasificación y su eventual fila en el registro financiero se guardan en la misma operación de Google Sheets. Las coincidencias con egresos manuales requieren confirmación de que son operaciones distintas.
+
 [Reportes de Todas las transacciones de Mercado Pago](https://www.mercadopago.com.ar/developers/es/docs/reports/account-money/introduction)
 
 ## Como funciona la autenticacion Google

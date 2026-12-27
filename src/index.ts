@@ -11,6 +11,7 @@ import {
   commitMercadoPagoImport, listMercadoPagoReports, maxMercadoPagoRequestBytes, mercadoPagoAccountInput,
   mercadoPagoCommitInput, mercadoPagoPreviewInput, previewMercadoPagoImport
 } from "./lib/mercado-pago";
+import { syncMercadoPagoInbox } from "./lib/mercado-pago-inbox";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
@@ -1199,7 +1200,21 @@ app.onError((error, c) => {
   );
 });
 
-export default app;
+export { app };
+export default {
+  fetch: app.fetch,
+  async scheduled(controller: ScheduledController, env: Env) {
+    const { cuentas } = await syncMercadoPagoInbox(env, undefined, new Date(controller.scheduledTime));
+    for (const account of cuentas) {
+      if (account.error || account.reportesNoLeidos?.length) {
+        console.warn("[mercado-pago] La sincronización diaria requiere revisión", {
+          accountId: account.cuentaId, error: account.error, unreadableReports: account.reportesNoLeidos?.length
+        });
+      }
+    }
+    if (cuentas.some((account) => account.error)) throw new Error("Falló la sincronización de una cuenta de Mercado Pago.");
+  }
+};
 
 async function safeJson(c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown> | null> {
   try {

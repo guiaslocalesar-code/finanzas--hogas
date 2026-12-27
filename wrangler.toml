@@ -5,6 +5,9 @@ compatibility_date = "2026-04-08"
 minify = true
 keep_vars = true
 
+[triggers]
+crons = ["0 12 * * *"]
+
 [assets]
 directory = "./src/static"
 binding = "ASSETS"
