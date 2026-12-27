@@ -1456,6 +1456,77 @@ export async function updateBudget(
   return updated;
 }
 
+export async function saveBudgetTargets(
+  env: Env, monthYear: string,
+  targets: Pick<BudgetRecord, "category" | "monthlyLimit" | "ownerType">[]
+): Promise<{ items: BudgetRecord[]; created: number; updated: number }> {
+  const keyFor = (budget: Pick<BudgetRecord, "category" | "ownerType">) =>
+    JSON.stringify([monthYear, budget.ownerType, normalizeForMatch(budget.category)]);
+  if (new Set(targets.map(keyFor)).size !== targets.length) {
+    throw new AppError("validate", "Hay metas repetidas para la misma categoría y titular.", undefined, 400);
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    invalidateSheetCaches(env, BUDGET_SHEET_NAME);
+    const snapshot = await readModuleSheet(env, BUDGET_SHEET_NAME, BUDGET_HEADERS);
+    const byCategory = new Map<string, { budget: BudgetRecord; index: number }[]>();
+    for (const [index, row] of snapshot.rows.entries()) {
+      const budget = rowToBudget(snapshot.headers, row);
+      if (!budget.id || budget.monthYear !== monthYear) continue;
+      const key = keyFor(budget);
+      const matches = byCategory.get(key) ?? [];
+      matches.push({ budget, index });
+      byCategory.set(key, matches);
+    }
+    const sheetId = await getSheetIdByName(env, BUDGET_SHEET_NAME);
+    const amountColumn = snapshot.headers.indexOf("monthlyLimit");
+    const requests: object[] = [];
+    const newRows: { values: { userEnteredValue: { stringValue: string } }[] }[] = [];
+    const items: BudgetRecord[] = [];
+    let updated = 0;
+    for (const target of targets) {
+      const key = keyFor(target);
+      const matches = byCategory.get(key) ?? [];
+      if (matches.length > 1) {
+        throw new AppError("validate", `Hay más de una meta para ${target.category}. Revisá esas metas antes de guardar.`, undefined, 409);
+      }
+      const previous = matches[0];
+      if (previous) {
+        items.push({ ...previous.budget, monthlyLimit: target.monthlyLimit });
+        if (target.monthlyLimit === previous.budget.monthlyLimit) continue;
+        requests.push({ updateCells: {
+          start: { sheetId, rowIndex: previous.index + 1, columnIndex: amountColumn },
+          fields: "userEnteredValue", rows: [{ values: [{ userEnteredValue: { numberValue: target.monthlyLimit } }] }]
+        } });
+        updated++;
+      } else {
+        const unique = await cardWriteKey(`budget-target:${key}`);
+        const budget = {
+          ...target, monthYear, id: `budget-${unique.id}`, createdAt: new Date().toISOString()
+        };
+        items.push(budget);
+        newRows.push({ values: buildRowValues(snapshot.headers, budget).map((stringValue) => ({ userEnteredValue: { stringValue } })) });
+        requests.push({ createDeveloperMetadata: { developerMetadata: {
+          metadataId: unique.metadataId, metadataKey: "finanzas_hogar_budget_target", metadataValue: budget.id,
+          location: { spreadsheet: true }, visibility: "PROJECT"
+        } } });
+      }
+    }
+    if (newRows.length) requests.push({ appendCells: { sheetId, fields: "userEnteredValue", rows: newRows } });
+    if (requests.length) {
+      try {
+        await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST", body: JSON.stringify({ requests }) });
+      } catch (error) {
+        if (attempt || !newRows.length) throw error;
+        continue;
+      } finally {
+        invalidateSheetCaches(env, BUDGET_SHEET_NAME);
+      }
+    }
+    return { items, created: newRows.length, updated };
+  }
+  throw new AppError("sheet-write", "No se pudieron guardar las metas de presupuesto.");
+}
+
 export async function duplicateBudgetsFromMonth(
   env: Env,
   input: { sourceMonthYear: string; targetMonthYear: string }

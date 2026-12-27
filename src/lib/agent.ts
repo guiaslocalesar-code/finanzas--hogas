@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { getAppUserById, listActiveAssignees } from "./finance-modules";
+import { getAppUserById, listActiveAssignees, saveBudgetTargets, summarizeBudgets } from "./finance-modules";
 import { createAgentTransaction, listMercadoPagoTransfers, listTransactions, updateAgentTransactionAudited, updateTransaction } from "./sheets";
 import { AppError, PAYMENT_METHODS, type Env } from "./types";
 import { registerCardTools } from "./card-agent";
@@ -21,6 +21,7 @@ const mercadoPagoPage = {
   limite: z.number().int().min(1).max(50).default(25)
 };
 const writeAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
+const financeMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("Mes en formato AAAA-MM.");
 
 const paymentFields = {
   medioPago: z.enum(["", ...PAYMENT_METHODS]).optional().describe("Completalo si está confirmado. Una compra con tarjeta no confirma el pago del resumen."),
@@ -45,6 +46,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
     instructions: [
       "Consultá y modificá Finanzas Hogar mediante las herramientas de este MCP.",
       "Usá registrar_movimiento o actualizar_movimiento para movimientos y clasificar_bandeja_mercado_pago para decisiones sobre la bandeja.",
+      "Para presupuestos, usá consultar_presupuestos y guardá solo los importes que el usuario indique o apruebe con guardar_presupuestos.",
       "Google Sheets es el almacenamiento interno. Evitá escribir directamente en las hojas, porque las herramientas de Finanzas Hogar validan los datos y previenen duplicados.",
       "Si el cliente no permite usar una herramienta de escritura, informalo al usuario.",
       "Guardá únicamente los movimientos o clasificaciones que indique el usuario."
@@ -52,6 +54,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
   });
   registerCardTools(server, { ...env, cardAuditActor: "mcp:dot" });
   registerMercadoPagoTools(server, env);
+  registerBudgetTools(server, env);
 
   server.registerTool("listar_personas", {
     description: "Lista las personas activas y sus IDs para asignar movimientos del hogar.",
@@ -61,7 +64,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
   server.registerTool("consultar_movimientos", {
     description: "Consulta ingresos y gastos en pesos de un mes, con filtros y paginación.",
     inputSchema: {
-      mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("Mes en formato AAAA-MM."),
+      mes: financeMonth,
       tipo: z.enum(["income", "expense"]).optional(),
       personaId: z.string().trim().max(128).optional().describe("ID de listar_personas. Usá cadena vacía para filtrar sin asignar."),
       pagina: z.number().int().min(1).max(1000).default(1),
@@ -153,6 +156,55 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
   } finally {
     await server.close();
   }
+}
+
+function registerBudgetTools(server: McpServer, env: Env) {
+  server.registerTool("consultar_presupuestos", {
+    description: "Consulta las metas de un mes y su avance. Incluye el gasto por categoría aunque todavía no haya metas, para preparar un presupuesto.",
+    inputSchema: { mes: financeMonth },
+    annotations: { readOnlyHint: true }
+  }, async ({ mes }) => {
+    const transactions = await listTransactions(env);
+    const summary = await summarizeBudgets(env, transactions, mes);
+    const spending = new Map<string, { categoria: string; centavos: number }>();
+    for (const row of transactions) {
+      if (row.type !== "expense" || row.date.slice(0, 7) !== mes) continue;
+      const category = row.category.trim() || "Sin categoría";
+      const key = category.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+      const current = spending.get(key) ?? { categoria: category, centavos: 0 };
+      current.centavos += Math.round(row.amount * 100);
+      spending.set(key, current);
+    }
+    return result({
+      mes, moneda: "ARS", metas: summary.items.map(({ budget, spent, available, percentUsed }) => ({
+        id: budget.id, categoria: budget.category, limite: budget.monthlyLimit, titular: budget.ownerType,
+        utilizado: spent, disponible: available, porcentajeUtilizado: percentUsed
+      })),
+      gastosPorCategoria: [...spending.values()].sort((a, b) => b.centavos - a.centavos)
+        .map(({ categoria, centavos }) => ({ categoria, utilizado: centavos / 100 }))
+    });
+  });
+
+  server.registerTool("guardar_presupuestos", {
+    description: "Crea o actualiza metas de presupuesto por mes, categoría y titular. Guardá solo los montos que el usuario indicó o aprobó. Las categorías que no mandes conservan su meta.",
+    inputSchema: {
+      mes: financeMonth,
+      metas: z.array(z.object({
+        categoria: z.string().trim().min(1).max(100),
+        limite: z.number().finite().min(0).max(1e12).describe("Límite en pesos argentinos."),
+        titular: z.enum(["Hogar", "Leandro", "Johana", "Negocio"]).default("Hogar")
+      })).min(1).max(50)
+    },
+    annotations: writeAction
+  }, async ({ mes, metas }) => {
+    const saved = await saveBudgetTargets(env, mes, metas.map(({ categoria, limite, titular }) => ({
+      category: categoria, monthlyLimit: Math.round(limite * 100) / 100, ownerType: titular
+    })));
+    return result({
+      mes, moneda: "ARS", creadas: saved.created, actualizadas: saved.updated,
+      metas: saved.items.map((row) => ({ id: row.id, categoria: row.category, limite: row.monthlyLimit, titular: row.ownerType }))
+    });
+  });
 }
 
 function registerMercadoPagoTools(server: McpServer, env: Env) {

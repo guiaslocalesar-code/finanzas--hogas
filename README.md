@@ -15,6 +15,8 @@ Migracion de una app de finanzas personales desde Google Apps Script a Cloudflar
 
 `GET /api/overview?yearMonth=AAAA-MM` requiere la sesión de la app. Devuelve los movimientos, las métricas de tarjetas, los vencimientos, el resumen de presupuestos y las personas activas. El Worker obtiene las hojas que necesita en una lectura agrupada de Google Sheets. Las otras secciones cargan sus datos al abrirse.
 
+En el MCP, `consultar_presupuestos` recibe `mes` en formato `AAAA-MM` y devuelve metas, avance y gastos por categoría. `guardar_presupuestos` recibe `mes` y `metas: [{ categoria, limite, titular? }]` para crear o actualizar límites en ARS por categoría y titular. El titular por defecto es Hogar. Los cambios se reflejan en Presupuestos de la app.
+
 Los movimientos se pueden filtrar por mes, tipo y persona. Los gastos e ingresos antiguos aparecen como **Sin asignar** hasta que se editen. Al guardar la primera asignación, la app agrega la columna opcional `assignedUserId` al final de los encabezados de `Transacciones`. Esta migración aditiva conserva los encabezados y filas existentes. Los endpoints de alta y edición aceptan `assignedUserId`. Para quitar una asignación, enviá una cadena vacía.
 
 La navegación usa una barra lateral en escritorio y una barra inferior en celular. **Preferencias → Apariencia** conserva el tema claro u oscuro en el navegador. **Reportes** usa los ingresos y gastos registrados para mostrar el flujo de seis meses, la evolución del balance y la comparación con el mes anterior.
