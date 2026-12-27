@@ -68,7 +68,9 @@ async function mercadoPagoRequest(url: string, token: string): Promise<Response>
   try {
     response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
-      redirect: "error",
+      // Older Workers compatibility dates reject "error" before sending the request.
+      // Leave redirects unfollowed so the Bearer token stays with the configured API host.
+      redirect: "manual",
       signal: AbortSignal.timeout(10_000)
     });
   } catch {
