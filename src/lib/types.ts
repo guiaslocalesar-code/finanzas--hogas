@@ -191,6 +191,7 @@ export interface Env {
   GEMINI_API_KEY?: string;
   SESSION_SECRET?: string;
   DOT_API_TOKEN?: string;
+  OAUTH_KV?: KVNamespace;
   MERCADO_PAGO_LEANDRO_TOKEN?: string;
   MERCADO_PAGO_LEANDRO_USER_ID?: string;
   MERCADO_PAGO_JOHANA_TOKEN?: string;

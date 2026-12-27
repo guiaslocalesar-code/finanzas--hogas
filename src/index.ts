@@ -115,6 +115,26 @@ app.get("/health", (c) => {
   return c.json({ ok: true });
 });
 
+app.on(["GET", "POST"], "/oauth/authorize", bodyLimit({ maxSize: 8192 }), async (c) => {
+  const { authorizeCabeza } = await import("./lib/finanzas-oauth");
+  return authorizeCabeza(c.req.raw, c.env, await readSessionUser(c));
+});
+
+app.all("/oauth/*", async (c) => {
+  const { handleFinanzasOAuth } = await import("./lib/finanzas-oauth");
+  return handleFinanzasOAuth(c.req.raw, c.env, c.executionCtx);
+});
+
+app.on(["GET", "POST", "DELETE", "OPTIONS"], [
+  "/mcp/cabeza",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp/cabeza",
+  "/.well-known/oauth-authorization-server"
+], async (c) => {
+  const { handleFinanzasOAuth } = await import("./lib/finanzas-oauth");
+  return handleFinanzasOAuth(c.req.raw, c.env, c.executionCtx);
+});
+
 app.use("/mcp", async (c, next) => {
   const token = c.env.DOT_API_TOKEN?.trim();
   if (!token) return c.notFound();

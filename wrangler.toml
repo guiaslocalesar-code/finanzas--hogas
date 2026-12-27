@@ -8,6 +8,10 @@ keep_vars = true
 [triggers]
 crons = ["0 12 * * *"]
 
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "9b2c2a35bcde422e87a64c569d2ec371"
+
 [assets]
 directory = "./src/static"
 binding = "ASSETS"
