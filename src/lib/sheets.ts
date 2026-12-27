@@ -1,4 +1,5 @@
 import { getGoogleAccessToken } from "./google-auth";
+import { isPaymentAccountId, type PaymentAccountId } from "./payment-accounts";
 import {
   AppError,
   DEFAULT_HEADERS,
@@ -160,18 +161,71 @@ export async function createAgentTransaction(
 }
 
 export async function importTransactions(env: Env, records: (CreateTransactionInput & { id: string })[]) {
+  return importMercadoPagoRows(env, records, () => getSheetSnapshot(env), async (snapshot, record) => ({
+    headers: await transactionWriteHeaders(env, snapshot.headers, record),
+    sheetId: await getSheetId(env)
+  }));
+}
+
+const MP_TRANSFER_SHEET = "TransferenciasMercadoPago";
+const MP_TRANSFER_HEADERS = ["id", "paymentAccountId", "sourceId", "title", "date", "amount", "createdAt"];
+
+export type MercadoPagoTransfer = {
+  id: string;
+  paymentAccountId: PaymentAccountId;
+  sourceId: string;
+  title: string;
+  date: string;
+  amount: number;
+  createdAt: string;
+};
+
+async function transferSnapshot(env: Env) {
+  try {
+    const range = encodeURIComponent(MP_TRANSFER_SHEET + "!A:Z");
+    const response = await sheetsRequest(env, "/values/" + range, "sheet-read");
+    const { values = [] } = await response.json() as GoogleValuesResponse;
+    const [headers = [], ...rows] = values;
+    return { headers, rows };
+  } catch (error) {
+    if (!isMissingSheetRange(error)) throw error;
+    return { headers: [], rows: [] };
+  }
+}
+
+export async function listMercadoPagoTransfers(env: Env): Promise<MercadoPagoTransfer[]> {
+  const { headers, rows } = await transferSnapshot(env);
+  return rows.flatMap((row) => {
+    const { id, paymentAccountId, sourceId, title, date, amount, createdAt } = rowToObject(headers, row);
+    if (!id || !isPaymentAccountId(paymentAccountId) || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return [];
+    return [{ id, paymentAccountId, sourceId, title, date, amount: Number(amount), createdAt }];
+  });
+}
+
+export async function importMercadoPagoTransfers(env: Env, records: Omit<MercadoPagoTransfer, "createdAt">[]) {
+  return importMercadoPagoRows(env, records, () => transferSnapshot(env), async () => {
+    const sheetId = await ensureLogSheet(env, MP_TRANSFER_SHEET, MP_TRANSFER_HEADERS);
+    const { headers } = await transferSnapshot(env);
+    if (MP_TRANSFER_HEADERS.some((header) => !headers.includes(header))) {
+      throw new AppError("sheet-write", "Faltan columnas en la hoja de transferencias de Mercado Pago.");
+    }
+    return { headers, sheetId };
+  });
+}
+
+async function importMercadoPagoRows<T extends { id: string; amount: number }>(
+  env: Env, records: T[], read: () => Promise<Pick<SheetSnapshot, "headers" | "rows">>,
+  prepare: (snapshot: Pick<SheetSnapshot, "headers" | "rows">, first: T) => Promise<{ headers: string[]; sheetId: number }>
+) {
   if (!records.length) return { imported: 0, skipped: 0 };
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const snapshot = await getSheetSnapshot(env);
+    const snapshot = await read();
     const idColumn = snapshot.headers.indexOf("id");
     const existing = new Set(snapshot.rows.map((row) => row[idColumn]));
     const pending = records.filter((record) => !existing.has(record.id));
     if (!pending.length) return { imported: 0, skipped: records.length };
 
-    const [headers, sheetId] = await Promise.all([
-      transactionWriteHeaders(env, snapshot.headers, pending[0]),
-      getSheetId(env)
-    ]);
+    const { headers, sheetId } = await prepare(snapshot, pending[0]);
     const createdAt = new Date().toISOString();
     const rows = pending.map((record) => ({
       values: buildRowValues(headers, { ...record, createdAt }).map((value, index) => ({
@@ -199,7 +253,7 @@ export async function importTransactions(env: Env, records: (CreateTransactionIn
       });
       return { imported: pending.length, skipped: records.length - pending.length };
     } catch (error) {
-      const latest = await getSheetSnapshot(env);
+      const latest = await read();
       const latestIdColumn = latest.headers.indexOf("id");
       const saved = new Set(latest.rows.map((row) => row[latestIdColumn]));
       if (pending.every((record) => saved.has(record.id))) return { imported: 0, skipped: records.length };
@@ -285,30 +339,34 @@ export async function updateAgentTransactionAudited(env: Env, patch: UpdateTrans
   return { movement: updated, auditId, applied: true };
 }
 
-async function getMovementAuditSheet(env: Env): Promise<number> {
+function getMovementAuditSheet(env: Env): Promise<number> {
+  return ensureLogSheet(env, MOVEMENT_AUDIT_SHEET, ["auditId", "movementId", "updatedAt", "before", "request", "after"]);
+}
+
+async function ensureLogSheet(env: Env, sheetName: string, columns: string[]): Promise<number> {
   const find = async () => {
     const response = await sheetsRequest(env, "?fields=" + encodeURIComponent("sheets(properties(sheetId,title))"), "sheet-read");
     const data = await response.json() as GoogleSpreadsheetResponse;
-    return data.sheets?.find((sheet) => sheet.properties?.title === MOVEMENT_AUDIT_SHEET)?.properties?.sheetId;
+    return data.sheets?.find((sheet) => sheet.properties?.title === sheetName)?.properties?.sheetId;
   };
   let id = await find();
   if (id === undefined) {
     try {
       await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST",
-        body: JSON.stringify({ requests: [{ addSheet: { properties: { title: MOVEMENT_AUDIT_SHEET, gridProperties: { frozenRowCount: 1 } } } }] })
+        body: JSON.stringify({ requests: [{ addSheet: { properties: { title: sheetName, gridProperties: { frozenRowCount: 1 } } } }] })
       });
     } catch (error) {
       if (!(error instanceof AppError) || !error.details?.startsWith("status=400")) throw error;
     }
     id = await find();
   }
-  if (id === undefined) throw new AppError("sheet-write", "No se pudo iniciar la auditoría de movimientos.");
-  const range = encodeURIComponent(MOVEMENT_AUDIT_SHEET + "!A1:F1");
+  if (id === undefined) throw new AppError("sheet-write", `No se pudo iniciar la hoja ${sheetName}.`);
+  const range = encodeURIComponent(sheetName + `!A1:${columnNumberToLetter(columns.length)}1`);
   const response = await sheetsRequest(env, "/values/" + range, "sheet-read");
   const headers = (await response.json() as GoogleValuesResponse).values?.[0];
   if (!headers?.length) {
     await sheetsRequest(env, "/values/" + range + "?valueInputOption=RAW", "sheet-write", {
-      method: "PUT", body: JSON.stringify({ values: [["auditId", "movementId", "updatedAt", "before", "request", "after"]] })
+      method: "PUT", body: JSON.stringify({ values: [columns] })
     });
   }
   return id;

@@ -281,6 +281,16 @@ Usá una credencial de producción autorizada para reportes de cada cuenta. El W
 
 Las rutas de importación requieren una sesión de superadmin. La vista previa recibe `{ accountId, source }`, con `source` de tipo `{ kind: "csv", csv }` o `{ kind: "report", fileName }`. Para confirmar, enviá el mismo origen con `selection: [{ id, category, confirmSimilar? }]`. Los movimientos confirmados aparecen en Inicio y Movimientos con su cuenta. También podés indicar la cuenta manualmente al elegir Mercado Pago como medio de pago.
 
+### Revisar pagos y transferencias desde Cabeza
+
+Las herramientas usan el mismo MCP autenticado por Bearer en `/mcp`.
+
+- `consultar_mercado_pago` consulta las dos cuentas o una `cuentaId` (`mp-leandro`, `mp-johana`). Lee hasta los tres reportes más recientes por cuenta al pedir la consulta. Se puede enviar `archivo` para un reporte específico o `csv` con el archivo oficial y su cuenta. Admite filtro `tipo` (`pago`, `transferencia`) y paginación.
+- `guardar_movimientos_mercado_pago` recibe `cuentaId`, `origen` (misma estructura que `source`) y `seleccion` con los IDs elegidos por el usuario y sus categorías. Usa el mismo identificador de cada operación en reintentos. Una coincidencia por fecha e importe requiere `confirmSimilar` si el usuario la verificó como otro gasto.
+- `consultar_transferencias_mercado_pago` lista las transferencias salientes elegidas, con filtro de cuenta y paginación. Se guardan en `TransferenciasMercadoPago` con cuenta, ID de origen, título, fecha, importe y fecha de registro. Los pagos elegidos van a `Transacciones`. Una transferencia guardada queda fuera de los totales de ingresos y gastos.
+
+Activá la generación periódica de **Todas las transacciones** en cada cuenta para que Cabeza encuentre nuevos reportes sin subir archivos. La consulta depende de las operaciones aprobadas y de los tipos que Mercado Pago entregue para esa cuenta. El filtro excluye cobros entrantes, devoluciones y extracciones en efectivo. Los consumos con tarjeta siguen el circuito de Tarjetas. El MCP lee reportes y registra operaciones existentes.
+
 [Reportes de Todas las transacciones de Mercado Pago](https://www.mercadopago.com.ar/developers/es/docs/reports/account-money/introduction)
 
 ## Como funciona la autenticacion Google

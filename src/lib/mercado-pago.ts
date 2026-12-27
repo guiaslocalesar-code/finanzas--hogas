@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isPaymentAccountId, mercadoPagoAccountCredentials, type PaymentAccountId } from "./payment-accounts";
-import { importTransactions, listTransactions } from "./sheets";
+import { importMercadoPagoTransfers, importTransactions, listMercadoPagoTransfers, listTransactions, type MercadoPagoTransfer } from "./sheets";
 import { AppError, type Env, type TransactionRecord, type TransactionType } from "./types";
 
 const reportEndpoint = "https://api.mercadopago.com/v1/account/settlement_report";
@@ -9,10 +9,11 @@ const maxRows = 5000;
 export const maxMercadoPagoRequestBytes = maxReportBytes * 2 + 32_768;
 export const maxMercadoPagoSelection = 100;
 
-const reportName = z.string().regex(/^[a-z0-9_-][a-z0-9_.-]{0,179}\.csv$/i);
+export const mercadoPagoReportName = z.string().regex(/^[a-z0-9_-][a-z0-9_.-]{0,179}\.csv$/i);
+export const mercadoPagoCsvInput = z.string().min(1).max(maxReportBytes);
 const importSource = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("csv"), csv: z.string().min(1).max(maxReportBytes) }),
-  z.object({ kind: z.literal("report"), fileName: reportName })
+  z.object({ kind: z.literal("csv"), csv: mercadoPagoCsvInput }),
+  z.object({ kind: z.literal("report"), fileName: mercadoPagoReportName })
 ]);
 export const mercadoPagoAccountInput = z.custom<PaymentAccountId>(isPaymentAccountId);
 export const mercadoPagoPreviewInput = z.object({ source: importSource, accountId: mercadoPagoAccountInput });
@@ -25,7 +26,7 @@ export const mercadoPagoCommitInput = mercadoPagoPreviewInput.extend({
 });
 
 const reportItem = z.object({
-  file_name: reportName,
+  file_name: mercadoPagoReportName,
   begin_date: z.string().optional(),
   end_date: z.string().optional(),
   status: z.string().optional(),
@@ -37,6 +38,7 @@ const requiredHeaders = [
 ];
 const excludedTypes = new Set(["WITHDRAWAL", "WITHDRAWAL_CANCEL", "PAYOUT", "TRANSFER", "MONEY_TRANSFER", "DEPOSIT", "TOPUP", "CASH_IN", "CASH_OUT"]);
 const excludedMethods = new Set(["money_transfer", "payout", "withdrawal", "topup", "cash_in", "cash_out"]);
+const outgoingTransferTypes = new Set(["WITHDRAWAL", "TRANSFER", "MONEY_TRANSFER"]);
 const argentinaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit"
 });
@@ -50,6 +52,8 @@ type Candidate = {
   date: string;
   amount: number;
   type: TransactionType;
+  kind: "payment" | "transfer";
+  detail?: string;
 };
 
 function mercadoPagoConnected(env: Env, accountId: PaymentAccountId) {
@@ -183,7 +187,7 @@ const operationNames = {
   REFUND: { income: "Devolución recibida", expense: "Devolución emitida" }
 } satisfies Record<string, Record<TransactionType, string>>;
 
-export async function parseMercadoPagoReport(csv: string, expectedUserId?: string) {
+export async function parseMercadoPagoReport(csv: string, expectedUserId?: string, outgoingAccount?: PaymentAccountId) {
   if (new TextEncoder().encode(csv).byteLength > maxReportBytes) {
     throw new AppError("validate", "El CSV supera 2 MB. Generá un reporte para un período más corto.", undefined, 413);
   }
@@ -201,12 +205,17 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
       throw new AppError("validate", "El reporte pertenece a otra cuenta de Mercado Pago.", undefined, 409);
     }
   }
+  const cancelledWithdrawals = new Set(outgoingAccount ? rows
+    .filter((row) => row[columns.get("TRANSACTION_TYPE")!]?.toUpperCase() === "WITHDRAWAL_CANCEL")
+    .map((row) => row[columns.get("SOURCE_ID")!]) : []);
   for (const cells of rows) {
     const column = (name: string) => cells[columns.get(name) ?? -1] ?? "";
     const operation = column("TRANSACTION_TYPE").toUpperCase();
     const method = column("PAYMENT_METHOD").toLowerCase();
     const methodType = column("PAYMENT_METHOD_TYPE").toLowerCase();
-    if (excludedTypes.has(operation) || excludedMethods.has(method) || excludedMethods.has(methodType)) {
+    const transfer = Boolean(outgoingAccount && (outgoingTransferTypes.has(operation) ||
+      (operation === "SETTLEMENT" && (method === "money_transfer" || methodType === "money_transfer"))));
+    if (!transfer && (excludedTypes.has(operation) || excludedMethods.has(method) || excludedMethods.has(methodType))) {
       excluded.transfers += 1;
       continue;
     }
@@ -214,7 +223,7 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
       excluded.currency += 1;
       continue;
     }
-    if (operation !== "SETTLEMENT" && operation !== "REFUND") {
+    if (!transfer && operation !== "SETTLEMENT" && operation !== "REFUND") {
       excluded.unsupported += 1;
       continue;
     }
@@ -227,6 +236,9 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
       excluded.invalid += 1;
       continue;
     }
+    if (outgoingAccount && (amount > 0 || operation === "REFUND" || (operation === "WITHDRAWAL" && cancelledWithdrawals.has(sourceId)))) {
+      continue;
+    }
     // Outgoing card entries already belong in the card ledger. A merchant's incoming card settlement is wallet money.
     if (((operation === "SETTLEMENT" && amount < 0) || (operation === "REFUND" && amount > 0)) &&
         ["credit_card", "debit_card", "prepaid_card"].includes(methodType)) {
@@ -236,7 +248,7 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
     const type: TransactionType = amount > 0 ? "income" : "expense";
     const refundId = operation === "REFUND" ? column("REFUND_ID") : "";
     const eventId = operation === "REFUND" ? refundId || recordedDate.toISOString() + "/" + amount : type;
-    const identity = JSON.stringify([sourceId, operation, eventId]);
+    const identity = JSON.stringify(transfer ? [outgoingAccount, sourceId, "transfer-out"] : [sourceId, operation, eventId]);
     if (candidates.has(identity)) {
       excluded.duplicateRows += 1;
       continue;
@@ -244,10 +256,12 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
     candidates.set(identity, {
       id: "",
       sourceId,
-      title: operationNames[operation][type],
+      title: transfer ? "Transferencia saliente" : operationNames[operation as keyof typeof operationNames][type],
       date: argentinaDate.format(recordedDate),
       amount: Math.abs(amount),
-      type
+      type,
+      kind: transfer ? "transfer" : "payment",
+      ...(outgoingAccount && column("DESCRIPTION") ? { detail: column("DESCRIPTION").replace(/\s+/g, " ").slice(0, 200) } : {})
     });
   }
   for (const [identity, candidate] of candidates) {
@@ -261,27 +275,35 @@ function comparableKey(movement: Pick<TransactionRecord, "date" | "type" | "amou
   return `${movement.date}/${movement.type}/${Math.round(movement.amount * 100)}`;
 }
 
-export async function previewMercadoPagoImport(env: Env, { source, accountId }: z.infer<typeof mercadoPagoPreviewInput>) {
+export async function previewMercadoPagoImport(env: Env, { source, accountId }: z.infer<typeof mercadoPagoPreviewInput>, outgoingOnly = false) {
   const { userId } = mercadoPagoAccountCredentials(env, accountId);
-  const parsed = await parseMercadoPagoReport(await reportText(env, accountId, source), userId);
-  const movements = parsed.candidates.length ? await listTransactions(env) : [];
-  const imported = new Set(movements.map((item) => item.id));
-  const similarKeys = new Set(movements.filter((item) => !item.id.startsWith("mp-") &&
-    (!item.paymentAccountId || item.paymentAccountId === accountId)).map(comparableKey));
-  const rows = parsed.candidates.map((row) => ({
-    ...row,
-    category: categoryDefaults[row.type],
-    imported: imported.has(row.id),
-    similar: similarKeys.has(comparableKey(row))
-  }));
-  return { rows, excluded: parsed.excluded };
+  const parsed = await parseMercadoPagoReport(await reportText(env, accountId, source), userId, outgoingOnly ? accountId : undefined);
+  return { rows: await describeImport(env, accountId, parsed.candidates), excluded: parsed.excluded };
 }
 
-export async function commitMercadoPagoImport(env: Env, input: z.infer<typeof mercadoPagoCommitInput>) {
-  const preview = await previewMercadoPagoImport(env, input);
+async function describeImport(env: Env, accountId: PaymentAccountId, candidates: Candidate[]) {
+  const [movements, transfers] = await Promise.all([
+    candidates.some((row) => row.kind === "payment") ? listTransactions(env) : [],
+    candidates.some((row) => row.kind === "transfer") ? listMercadoPagoTransfers(env) : []
+  ]);
+  const imported = new Set(movements.map((item) => item.id));
+  const importedTransfers = new Set(transfers.map((item) => item.id));
+  const similarKeys = new Set(movements.filter((item) => !item.id.startsWith("mp-") &&
+    (!item.paymentAccountId || item.paymentAccountId === accountId)).map(comparableKey));
+  return candidates.map((row) => ({
+    ...row,
+    category: row.kind === "transfer" ? "Transferencias" : categoryDefaults[row.type],
+    imported: row.kind === "transfer" ? importedTransfers.has(row.id) : imported.has(row.id),
+    similar: row.kind === "payment" && similarKeys.has(comparableKey(row))
+  }));
+}
+
+export async function commitMercadoPagoImport(env: Env, input: z.infer<typeof mercadoPagoCommitInput>, outgoingOnly = false) {
+  const preview = await previewMercadoPagoImport(env, input, outgoingOnly);
   const selected = new Map(input.selection.map((row) => [row.id, row]));
   const byId = new Map(preview.rows.map((row) => [row.id, row]));
   let alreadyImported = 0;
+  const transfers: Omit<MercadoPagoTransfer, "createdAt">[] = [];
   const transactions = [...selected.values()].flatMap((choice) => {
     const row = byId.get(choice.id);
     if (!row || (!row.imported && row.similar && !choice.confirmSimilar)) {
@@ -291,12 +313,57 @@ export async function commitMercadoPagoImport(env: Env, input: z.infer<typeof me
       alreadyImported += 1;
       return [];
     }
+    if (row.kind === "transfer") {
+      transfers.push({
+        id: row.id, paymentAccountId: input.accountId, sourceId: row.sourceId, title: row.detail || row.title,
+        date: row.date, amount: row.amount
+      });
+      return [];
+    }
     return [{
       id: row.id, type: row.type, amount: row.amount, category: choice.category,
-      title: row.title, description: `Mercado Pago · Operación ${row.sourceId}`, date: row.date,
+      title: row.detail?.slice(0, 60) || row.title, description: `Mercado Pago · Operación ${row.sourceId}`, date: row.date,
       dueDate: "", paymentMethod: "mercado_pago" as const, paymentAccountId: input.accountId
     }];
   });
   const result = await importTransactions(env, transactions);
-  return { imported: result.imported, alreadyImported: alreadyImported + result.skipped };
+  const savedTransfers = await importMercadoPagoTransfers(env, transfers);
+  return {
+    imported: result.imported, alreadyImported: alreadyImported + result.skipped + savedTransfers.skipped,
+    ...(outgoingOnly ? { transfersImported: savedTransfers.imported } : {})
+  };
+}
+
+export async function reviewMercadoPagoOutgoing(env: Env, accountId: PaymentAccountId, fileName?: string) {
+  if (fileName) {
+    const preview = await previewMercadoPagoImport(env, { accountId, source: { kind: "report", fileName } }, true);
+    return { connected: true, reports: [], rows: preview.rows.map((row) => ({ ...row, fileName })), unreadableReports: [] };
+  }
+
+  const { connected, reports } = await listMercadoPagoReports(env, accountId);
+  const { userId } = mercadoPagoAccountCredentials(env, accountId);
+  const newest = reports.slice(0, 3);
+  const parsed = await Promise.allSettled(newest.map(async ({ fileName }) =>
+    parseMercadoPagoReport(await reportText(env, accountId, { kind: "report", fileName }), userId, accountId)));
+  const filesById = new Map<string, string>();
+  const candidates: Candidate[] = [];
+  const unreadableReports: string[] = [];
+  for (const [index, result] of parsed.entries()) {
+    const { fileName } = newest[index];
+    if (result.status === "rejected") {
+      unreadableReports.push(fileName);
+      continue;
+    }
+    for (const row of result.value.candidates) {
+      if (filesById.has(row.id)) continue;
+      filesById.set(row.id, fileName);
+      candidates.push(row);
+    }
+  }
+  candidates.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  const rows = await describeImport(env, accountId, candidates);
+  return {
+    connected, reports, unreadableReports,
+    rows: rows.map((row) => ({ ...row, fileName: filesById.get(row.id)! }))
+  };
 }
