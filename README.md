@@ -29,6 +29,16 @@ En **Más → Objetivos**, cada cuenta puede crear metas de ahorro en ARS o USD,
 - `POST /api/goals` crea un objetivo con `id` UUID, `name`, `currency`, `targetAmount`, `savedAmount` y `targetDate` (fecha ISO o cadena vacía). Al reintentar, reutilizá el mismo UUID y los mismos valores.
 - `PATCH /api/goals/:id` actualiza los campos enviados entre `name`, `targetAmount`, `savedAmount` y `targetDate`. El saldo se envía como total.
 
+## Tareas personales
+
+En **Tareas** (o **Más → Tareas** en el celular), cada usuario tiene su lista de pendientes y completadas. El panel lateral permite crear y editar el título, la fecha límite y las notas. El check completa la tarea y puede desmarcarse en Completadas. Los datos se guardan en `TareasPersonales` del mismo Google Sheet, con un identificador de usuario por fila.
+
+- `GET /api/tasks` lista las tareas de la sesión, ordenadas por fecha límite o fecha de finalización.
+- `POST /api/tasks` acepta `id` UUID, `title`, `notes` y `dueDate`. Las notas y la fecha ISO son opcionales. Reutilizá el UUID si reintentás el alta.
+- `PATCH /api/tasks/:id` acepta cambios en `title`, `notes`, `dueDate` o `completed`. Una cadena vacía quita la fecha o las notas.
+
+El complemento **Finanzas Hogar** en `/mcp/cabeza` ofrece `listar_tareas`, `crear_tarea` y `actualizar_tarea` para la cuenta de Finanzas Hogar que autorizó el acceso por OAuth. Las herramientas requieren esa identidad de usuario. Marcá una tarea como completada solamente por indicación del usuario. Los checks registran el estado de la tarea y no cambian el estado de los pagos.
+
 ## Conectar un agente privado por MCP
 
 La ruta HTTPS `/mcp` usa Streamable HTTP sin estado. Está deshabilitada hasta que el Worker tenga el secret `DOT_API_TOKEN`. Configurá una clave aleatoria de uso exclusivo con `npx wrangler secret put DOT_API_TOKEN` y guardala en el gestor de secretos del cliente. El cliente debe poder enviar `Authorization: Bearer <clave>`. Para un cliente privado de Codex, se puede usar una entrada como esta, con el dominio real del Worker:

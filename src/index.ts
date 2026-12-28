@@ -15,6 +15,7 @@ import {
   listMercadoPagoInbox, mercadoPagoPreviewWithInbox, presentMercadoPagoInbox
 } from "./lib/mercado-pago-inbox";
 import { mercadoPagoWriter, mercadoPagoWriteResult } from "./lib/mercado-pago-writes";
+import { patchTask, saveTask, taskCreate, taskId, taskPatch } from "./lib/tasks";
 export { MercadoPagoWriteCoordinator } from "./lib/mercado-pago-writes";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
@@ -51,6 +52,7 @@ import {
   listInstallmentProjections,
   listInstallments,
   listPersonalGoals,
+  listPersonalTasks,
   payAccountPayable,
   registerReimbursementPayment,
   summarizeBudgets,
@@ -111,7 +113,7 @@ app.get("/", async (c) => {
 });
 
 app.on("GET", [
-  "/finanzas.css", "/finanzas.js", "/mercado-pago.js", "/tarjetas.js", "/tarjetas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg",
+  "/finanzas.css", "/finanzas.js", "/mercado-pago.js", "/tarjetas.js", "/tarjetas.css", "/tareas.js", "/brand-pedidosya.jpg", "/brand-uber.jpg",
   "/card-logos/bna.png", "/card-logos/santander.jpg", "/card-logos/naranja-x.png", "/card-logos/mercado-pago.jpg", "/card-logos/visa.png"
 ], (c) => c.env.ASSETS.fetch(c.req.raw));
 
@@ -1040,6 +1042,30 @@ app.patch("/api/goals/:id", async (c) => {
   if (!goal) return c.json({ error: "No se encontró el objetivo." }, 404);
   c.header("Cache-Control", "private, no-store");
   return c.json(goal);
+});
+
+app.use("/api/tasks", async (c, next) => {
+  c.header("Cache-Control", "private, no-store");
+  await next();
+});
+
+app.get("/api/tasks", async (c) => c.json(await listPersonalTasks(c.env, c.get("sessionUser").userId)));
+
+app.post("/api/tasks", bodyLimit({ maxSize: 8192 }), async (c) => {
+  const parsed = taskCreate.safeParse(await safeJson(c));
+  if (!parsed.success) return c.json({ error: "Revisá el título, las notas y la fecha de la tarea." }, 400);
+  const { id, ...input } = parsed.data;
+  const { task, created } = await saveTask(c.env, c.get("sessionUser").userId, id, input);
+  return c.json(task, created ? 201 : 200);
+});
+
+app.patch("/api/tasks/:id", bodyLimit({ maxSize: 8192 }), async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const id = taskId.safeParse(c.req.param("id"));
+  const parsed = taskPatch.safeParse(await safeJson(c));
+  if (!id.success || !parsed.success) return c.json({ error: "Revisá los datos de la tarea." }, 400);
+  const task = await patchTask(c.env, c.get("sessionUser").userId, id.data, parsed.data);
+  return task ? c.json(task) : c.json({ error: "No encontré esa tarea." }, 404);
 });
 
 app.get("/api/users", async (c) => {

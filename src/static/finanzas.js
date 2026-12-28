@@ -8,6 +8,7 @@ const panelDetails = {
   budgetsPanel: { title: "Presupuestos", month: true, action: "Editar metas" },
   reportsPanel: { title: "Reportes", subtitle: "Análisis de los movimientos del hogar", month: true },
   goalsPanel: { title: "Objetivos", action: "Nuevo objetivo" },
+  tasksPanel: { title: "Tareas", action: "Nueva tarea" },
   settingsPanel: { title: "Configuración" },
   statementsPanel: { title: "Resúmenes", month: true, mainTab: "cardsPanel" },
   installmentsPanel: { title: "Cuotas", action: "Nueva cuota", mainTab: "cardsPanel" },
@@ -29,6 +30,7 @@ let selectedDueGroup = "all";
 
 function resetFinanceView() {
   window.cardWorkspace?.reset();
+  window.taskList?.reset();
   selectedDueDate = "";
   selectedDueGroup = "all";
   txs = [];

@@ -47,7 +47,7 @@ const protectedMcp = new OAuthResourceServer<Env, { userId: string }>({
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const member = await getAppUserById(env, ctx.props.userId);
       if (!member?.active || member.role !== "superadmin") return new Response(null, { status: 403 });
-      const response = await handleAgentRequest(request, env);
+      const response = await handleAgentRequest(request, env, member.userId);
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     }
@@ -95,7 +95,7 @@ export async function authorizeCabeza(request: Request, env: Env, user: SessionU
       const details = await oauth.describeConsent(authRequest);
       const consent = await oauth.beginConsent(authRequest);
       return page(html`<h1>Autorizá la conexión con Cabeza</h1>
-        <p><strong>${details.clientName}</strong> podrá consultar y guardar movimientos, clasificaciones, tarjetas y presupuestos en Finanzas Hogar.</p>
+        <p><strong>${details.clientName}</strong> podrá consultar y guardar movimientos, clasificaciones, tarjetas, presupuestos y tus tareas personales en Finanzas Hogar.</p>
         <p>La autorización se enviará a <strong>${details.redirectHost}</strong>.</p>
         <form method="post" action="/oauth/authorize">
           <input type="hidden" name="handle" value="${consent.handle}">

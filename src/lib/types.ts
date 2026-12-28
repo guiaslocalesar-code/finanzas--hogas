@@ -122,6 +122,11 @@ export const PERSONAL_GOAL_HEADERS = [
   "id", "ownerId", "name", "currency", "targetAmount", "savedAmount", "targetDate", "createdAt", "updatedAt"
 ] as const;
 
+export const PERSONAL_TASK_SHEET_NAME = "TareasPersonales";
+export const PERSONAL_TASK_HEADERS = [
+  "id", "ownerId", "title", "notes", "dueDate", "completedAt", "createdAt", "updatedAt"
+] as const;
+
 export const APP_USER_SHEET_NAME = "Usuarios";
 export const APP_USER_HEADERS = [
   "userId",
@@ -415,6 +420,21 @@ export interface PersonalGoalRecord extends PersonalGoalInput {
 }
 
 export type PersonalGoalUpdate = Partial<Omit<PersonalGoalInput, "currency">>;
+
+export interface PersonalTaskInput {
+  title: string;
+  notes: string;
+  dueDate: string;
+}
+
+export interface PersonalTaskRecord extends PersonalTaskInput {
+  id: string;
+  completedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PersonalTaskUpdate = Partial<PersonalTaskInput & { completed: boolean }>;
 
 export interface BusinessReimbursementRecord extends Record<string, string | number | boolean> {
   reimbursementId: string;

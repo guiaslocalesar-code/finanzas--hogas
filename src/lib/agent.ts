@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { getAppUserById, listActiveAssignees, saveBudgetTargets, summarizeBudgets } from "./finance-modules";
+import { getAppUserById, listActiveAssignees, listPersonalTasks, saveBudgetTargets, summarizeBudgets } from "./finance-modules";
 import { createAgentTransaction, listMercadoPagoTransfers, listTransactions, updateAgentTransactionAudited, updateTransaction } from "./sheets";
 import { AppError, PAYMENT_METHODS, type Env } from "./types";
 import { registerCardTools } from "./card-agent";
@@ -16,6 +16,7 @@ import {
   mercadoPagoReceipts, presentMercadoPagoInbox
 } from "./mercado-pago-inbox";
 import { mercadoPagoWriter, mercadoPagoWriteResult } from "./mercado-pago-writes";
+import { patchTask, saveTask, taskFields, taskId } from "./tasks";
 
 const mercadoPagoAccountField = z.enum(["mp-leandro", "mp-johana"]).describe("mp-leandro para Leandro Mercado. mp-johana para Johana Zamudio.");
 const mercadoPagoPage = {
@@ -43,12 +44,13 @@ async function validateAssignee(env: Env, id: string): Promise<void> {
   }
 }
 
-export async function handleAgentRequest(request: Request, env: Env): Promise<Response> {
+export async function handleAgentRequest(request: Request, env: Env, userId?: string): Promise<Response> {
   const server = new McpServer({ name: "finanzas-hogas", version: "1.0.0" }, {
     instructions: [
       "Consultá y modificá Finanzas Hogar mediante las herramientas de este MCP.",
       "Usá registrar_movimiento o actualizar_movimiento para movimientos y clasificar_bandeja_mercado_pago para decisiones sobre la bandeja.",
       "Para presupuestos, usá consultar_presupuestos y guardá solo los importes que el usuario indique o apruebe con guardar_presupuestos.",
+      ...(userId ? ["Para seguimiento, consultá listar_tareas. Creá o actualizá tareas solo por indicación del usuario. Una tarea completada no confirma ningún pago."] : []),
       "Google Sheets es el almacenamiento interno. Evitá escribir directamente en las hojas, porque las herramientas de Finanzas Hogar validan los datos y previenen duplicados.",
       "Si el cliente no permite usar una herramienta de escritura, informalo al usuario.",
       "Guardá únicamente los movimientos o clasificaciones que indique el usuario."
@@ -57,6 +59,7 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
   registerCardTools(server, { ...env, cardAuditActor: "mcp:dot" });
   registerMercadoPagoTools(server, env);
   registerBudgetTools(server, env);
+  if (userId) registerTaskTools(server, env, userId);
 
   server.registerTool("listar_personas", {
     description: "Lista las personas activas y sus IDs para asignar movimientos del hogar.",
@@ -158,6 +161,52 @@ export async function handleAgentRequest(request: Request, env: Env): Promise<Re
   } finally {
     await server.close();
   }
+}
+
+function registerTaskTools(server: McpServer, env: Env, userId: string) {
+  server.registerTool("listar_tareas", {
+    description: "Consulta la lista de seguimiento del usuario conectado, con fecha, notas y estado.",
+    inputSchema: {
+      estado: z.enum(["pendientes", "completadas", "todas"]).default("pendientes"),
+      pagina: z.number().int().min(1).max(1000).default(1),
+      limite: z.number().int().min(1).max(100).default(25)
+    },
+    annotations: { readOnlyHint: true }
+  }, async ({ estado, pagina, limite }) => {
+    const tasks = await listPersonalTasks(env, userId);
+    const filtered = tasks.filter((task) => estado === "todas" || Boolean(task.completedAt) === (estado === "completadas"));
+    const start = (pagina - 1) * limite;
+    return result({ cantidad: filtered.length, pagina, hayMas: start + limite < filtered.length, tareas: filtered.slice(start, start + limite) });
+  });
+
+  server.registerTool("crear_tarea", {
+    description: "Agrega una tarea pendiente a la lista del usuario conectado. Generá un UUID nuevo para cada tarea y conservá el mismo si reintentás.",
+    inputSchema: {
+      solicitudId: taskId, titulo: taskFields.title,
+      notas: taskFields.notes.default(""), fechaLimite: taskFields.dueDate.default("")
+    },
+    annotations: writeAction
+  }, async ({ solicitudId, titulo, notas, fechaLimite }) => {
+    const { task, created } = await saveTask(env, userId, solicitudId, { title: titulo, notes: notas, dueDate: fechaLimite });
+    return result({ tarea: task, creada: created });
+  });
+
+  server.registerTool("actualizar_tarea", {
+    description: "Edita una tarea o la marca como completada o pendiente. Buscá su ID con listar_tareas. Usá una cadena vacía para borrar la fecha o notas.",
+    inputSchema: {
+      tareaId: taskId, titulo: taskFields.title.optional(), notas: taskFields.notes.optional(),
+      fechaLimite: taskFields.dueDate.optional(), completada: z.boolean().optional()
+    },
+    annotations: writeAction
+  }, async ({ tareaId, titulo, notas, fechaLimite, completada }) => {
+    if ([titulo, notas, fechaLimite, completada].every((value) => value === undefined)) throw new Error("Indicá un cambio para la tarea.");
+    const task = await patchTask(env, userId, tareaId, {
+      ...(titulo === undefined ? {} : { title: titulo }), ...(notas === undefined ? {} : { notes: notas }),
+      ...(fechaLimite === undefined ? {} : { dueDate: fechaLimite }), ...(completada === undefined ? {} : { completed: completada })
+    });
+    if (!task) throw new Error("No encontré esa tarea en tu lista.");
+    return result({ tarea: task });
+  });
 }
 
 function registerBudgetTools(server: McpServer, env: Env) {

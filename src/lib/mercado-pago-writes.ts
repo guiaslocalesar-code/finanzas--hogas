@@ -1,13 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 import { commitMercadoPagoImport } from "./mercado-pago";
 import { classifyMercadoPagoInbox, importMercadoPagoAccountStatement, saveMercadoPagoReceipts, syncMercadoPagoInbox } from "./mercado-pago-inbox";
+import { createPersonalTask, updatePersonalTask } from "./finance-modules";
 import type { PaymentAccountId } from "./payment-accounts";
-import { AppError, type AppErrorStep, type Env } from "./types";
+import { AppError, type AppErrorStep, type Env, type PersonalTaskInput, type PersonalTaskUpdate } from "./types";
 
 type WriteResult<T> = { ok: true; data: T } | { ok: false; step: AppErrorStep; message: string; status: number; details?: string };
 
 export class MercadoPagoWriteCoordinator extends DurableObject<Env> {
-  // All Mercado Pago writes to the same spreadsheet take turns, including reads used to prevent duplicate writes.
+  // Each named instance serializes its spreadsheet writes and the reads used to prevent duplicate writes.
   private tail: Promise<void> = Promise.resolve();
 
   private serialize<T>(write: () => Promise<T>): Promise<WriteResult<T>> {
@@ -18,8 +19,8 @@ export class MercadoPagoWriteCoordinator extends DurableObject<Env> {
         if (error instanceof AppError) {
           return { ok: false, step: error.step, message: error.message, status: error.status, details: error.details };
         }
-        console.error("[mercado-pago] Escritura interrumpida", error);
-        return { ok: false, step: "sheet-write", message: "No se pudo completar la operación de Mercado Pago.", status: 500 };
+        console.error("[sheets] Escritura interrumpida", error);
+        return { ok: false, step: "sheet-write", message: "No se pudo guardar el cambio.", status: 500 };
       }
     });
     this.tail = result.then(() => undefined, () => undefined);
@@ -44,6 +45,14 @@ export class MercadoPagoWriteCoordinator extends DurableObject<Env> {
 
   sync(accountId?: PaymentAccountId, at?: number) {
     return this.serialize(() => syncMercadoPagoInbox(this.env, accountId, at === undefined ? undefined : new Date(at)));
+  }
+
+  createTask(ownerId: string, id: string, input: PersonalTaskInput) {
+    return this.serialize(() => createPersonalTask(this.env, ownerId, id, input));
+  }
+
+  updateTask(ownerId: string, id: string, patch: PersonalTaskUpdate) {
+    return this.serialize(() => updatePersonalTask(this.env, ownerId, id, patch));
   }
 }
 

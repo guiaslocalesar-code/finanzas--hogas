@@ -64,7 +64,7 @@
     #goalFields{border:0;min-width:0}
     @media(max-width:480px){.bottom-nav{border-radius:18px 18px 0 0}.tx-filters{width:100%}.tx-filters .fsel{min-height:40px}}
   </style>
-  <link rel="stylesheet" href="/finanzas.css?v=2">
+  <link rel="stylesheet" href="/finanzas.css?v=3">
   <link rel="stylesheet" href="/tarjetas.css?v=4">
 </head>
 <body>
@@ -82,6 +82,7 @@
         <button class="nav-tab" type="button" data-panel="budgetsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-budget"></use></svg><span>Presupuestos</span></button>
         <button class="nav-tab" type="button" data-panel="reportsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-reports"></use></svg><span>Reportes</span></button>
         <button class="nav-tab" type="button" data-panel="goalsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-goal"></use></svg><span>Objetivos</span></button>
+        <button class="nav-tab" type="button" data-panel="tasksPanel"><svg class="ui-icon" aria-hidden="true"><use href="#fh-checklist"></use></svg><span>Tareas</span></button>
         <button class="nav-tab" type="button" data-panel="settingsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-settings"></use></svg><span>Configuración</span></button>
         <details class="side-extra"><summary>Más secciones</summary>
           <button class="nav-tab" type="button" data-panel="statementsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-card"></use></svg><span>Resúmenes</span></button>
@@ -109,6 +110,7 @@
           <button class="nav-tab" type="button" data-panel="budgetsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-budget"></use></svg><span>Presupuestos</span></button>
           <button class="nav-tab" type="button" data-panel="reportsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-reports"></use></svg><span>Reportes</span></button>
           <button class="nav-tab" type="button" data-panel="goalsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-goal"></use></svg><span>Objetivos</span></button>
+          <button class="nav-tab" type="button" data-panel="tasksPanel"><svg class="ui-icon" aria-hidden="true"><use href="#fh-checklist"></use></svg><span>Tareas</span></button>
           <button class="nav-tab" type="button" data-panel="statementsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-card"></use></svg><span>Resúmenes</span></button>
           <button class="nav-tab" type="button" data-panel="installmentsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-calendar"></use></svg><span>Cuotas</span></button>
           <button class="nav-tab" type="button" data-panel="reimbursementsPanel" ><svg class="ui-icon" aria-hidden="true"><use href="#fh-activity"></use></svg><span>Reintegros</span></button>
@@ -304,6 +306,43 @@
         </div>
     </section>
 
+    <svg class="icon-library" aria-hidden="true"><symbol id="fh-checklist" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></symbol></svg>
+    <section class="panel" id="tasksPanel" aria-labelledby="pageTitle">
+      <section class="sheet-card task-board" aria-label="Lista de tareas">
+        <div class="task-toolbar">
+          <div class="goals-filters" role="group" aria-label="Estado de las tareas">
+            <button class="mini-btn" id="taskPendingFilter" type="button" aria-pressed="true">Pendientes</button>
+            <button class="mini-btn" id="taskDoneFilter" type="button" aria-pressed="false">Completadas</button>
+          </div>
+          <button class="mini-btn task-refresh" id="taskRefresh" type="button" title="Actualizar lista" aria-label="Actualizar lista"><svg class="ui-icon" aria-hidden="true"><use href="#fh-refresh"></use></svg></button>
+        </div>
+        <ul class="task-list" id="taskRows"></ul>
+        <div class="task-empty" id="taskEmpty" hidden>
+          <span class="goal-symbol"><svg class="ui-icon" aria-hidden="true"><use href="#fh-checklist"></use></svg></span>
+          <strong id="taskEmptyTitle"></strong>
+          <p id="taskEmptyText"></p>
+        </div>
+        <p class="task-sr" id="taskAnnouncement" role="status"></p>
+      </section>
+    </section>
+    <dialog class="finance-drawer" id="taskDrawer" aria-labelledby="taskDrawerTitle">
+      <form class="goal-drawer-form" id="taskForm">
+        <header class="goal-drawer-header">
+          <h2 id="taskDrawerTitle">Nueva tarea</h2>
+          <button class="btn-icon" type="button" id="taskClose" aria-label="Cerrar panel">×</button>
+        </header>
+        <fieldset id="taskFields">
+          <div class="fgrp"><label class="flbl" for="taskTitle">Título</label><input class="finput" id="taskTitle" maxlength="120" required placeholder="Ej. Revisar el resumen de Visa" autofocus></div>
+          <div class="fgrp"><label class="flbl" for="taskDueDate">Fecha límite <span class="flbl-opt">opcional</span></label><input class="finput" id="taskDueDate" type="date"></div>
+          <div class="fgrp"><label class="flbl" for="taskNotes">Notas <span class="flbl-opt">opcional</span></label><textarea class="finput movement-description" id="taskNotes" maxlength="1000" rows="4"></textarea></div>
+          <p class="goal-drawer-status" id="taskFormStatus" role="status"></p>
+        </fieldset>
+        <footer class="goal-drawer-footer">
+          <button class="mini-btn" type="button" id="taskCancel">Cancelar</button>
+          <button class="mini-btn primary" type="submit" id="taskSave">Guardar tarea</button>
+        </footer>
+      </form>
+    </dialog>
     <section class="panel" id="goalsPanel" aria-labelledby="pageTitle">
       <div id="goalsInsights" class="goals-insights" hidden></div>
       <div id="goalsFilters" class="goals-filters" hidden>
@@ -557,7 +596,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       var status=byId("panelLoadStatus");
       var loaders={cardsPanel:[() => cardWorkspace.load(true)],statementsPanel:[loadCards,loadStatements,loadDashboard],
         installmentsPanel:[loadInstallments],reimbursementsPanel:[loadReimbursements],
-        duePanel:[loadAccountsPayable],budgetsPanel:[loadBudgets,loadBudgetSummary],goalsPanel:[loadPersonalGoals],settingsPanel:[loadSettingsPanelData]};
+        duePanel:[loadAccountsPayable],budgetsPanel:[loadBudgets,loadBudgetSummary],goalsPanel:[loadPersonalGoals],tasksPanel:[taskList.load],settingsPanel:[loadSettingsPanelData]};
       var tasks=loaders[panel];
       status.hidden=true;
       if(!userId||!tasks)return Promise.resolve();
@@ -635,6 +674,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       if(currentPanel==="duePanel"){showEditor("dueEditor","apDescription");return}
       if(currentPanel==="budgetsPanel"){resetBudgetForm(true);showEditor("budgetEditor","budgetCategory");return}
       if(currentPanel==="goalsPanel"){editPersonalGoal();return}
+      if(currentPanel==="tasksPanel"){taskList.edit();return}
       if(currentPanel==="settingsPanel"){scrollIntoViewById("settingsPanel");toast("Ajustes: editá y guardá abajo.");return}
       console.warn("[fab] panel no soportado",currentPanel);toast("No hay acción rápida en esta pantalla.")}catch(error){console.warn("[fab] error",error);toast("No se pudo abrir la acción rápida.")}}
     function setAssigneeField(id){
@@ -1107,7 +1147,8 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       </div>
     </div>
   </dialog>
-  <script src="/finanzas.js?v=3" defer></script>
+  <script src="/finanzas.js?v=4" defer></script>
+  <script src="/tareas.js?v=1" defer></script>
   <script src="/mercado-pago.js?v=2" defer></script>
   <script src="/tarjetas.js?v=4" defer></script>
 </body>

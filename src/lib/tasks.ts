@@ -1,0 +1,30 @@
+import { z } from "zod";
+import { mercadoPagoWriteResult as sheetWriteResult } from "./mercado-pago-writes";
+import type { Env, PersonalTaskInput, PersonalTaskUpdate } from "./types";
+
+export const taskId = z.uuid();
+export const taskFields = {
+  title: z.string().trim().min(1).max(120),
+  notes: z.string().trim().max(1000),
+  dueDate: z.union([z.literal(""), z.iso.date()])
+};
+export const taskCreate = z.strictObject({
+  id: taskId,
+  title: taskFields.title,
+  notes: taskFields.notes.default(""),
+  dueDate: taskFields.dueDate.default("")
+});
+export const taskPatch = z.strictObject({ ...taskFields, completed: z.boolean() }).partial()
+  .refine((value) => Object.values(value).some((field) => field !== undefined));
+
+function taskWriter(env: Env) {
+  return env.MERCADO_PAGO_WRITES.getByName(`tasks:${env.SPREADSHEET_ID}`);
+}
+
+export function saveTask(env: Env, ownerId: string, id: string, input: PersonalTaskInput) {
+  return sheetWriteResult(taskWriter(env).createTask(ownerId, id, input));
+}
+
+export function patchTask(env: Env, ownerId: string, id: string, patch: PersonalTaskUpdate) {
+  return sheetWriteResult(taskWriter(env).updateTask(ownerId, id, patch));
+}

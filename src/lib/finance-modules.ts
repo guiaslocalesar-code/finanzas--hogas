@@ -29,6 +29,8 @@ import {
   INSTALLMENT_PROJECTION_SHEET_NAME,
   PERSONAL_GOAL_HEADERS,
   PERSONAL_GOAL_SHEET_NAME,
+  PERSONAL_TASK_HEADERS,
+  PERSONAL_TASK_SHEET_NAME,
   type AppErrorStep,
   type AccountPayableRecord,
   type BudgetRecord,
@@ -57,6 +59,9 @@ import {
   type PersonalGoalInput,
   type PersonalGoalRecord,
   type PersonalGoalUpdate,
+  type PersonalTaskInput,
+  type PersonalTaskRecord,
+  type PersonalTaskUpdate,
   type ParsedCardStatementPreview,
   type ReimbursementStatus,
   type SessionUser,
@@ -112,6 +117,7 @@ const MODULE_SHEETS: ModuleSheetConfig[] = [
   { sheetName: ACCOUNTS_PAYABLE_SHEET_NAME, headers: ACCOUNTS_PAYABLE_HEADERS },
   { sheetName: BUDGET_SHEET_NAME, headers: BUDGET_HEADERS },
   { sheetName: PERSONAL_GOAL_SHEET_NAME, headers: PERSONAL_GOAL_HEADERS },
+  { sheetName: PERSONAL_TASK_SHEET_NAME, headers: PERSONAL_TASK_HEADERS },
   { sheetName: APP_USER_SHEET_NAME, headers: APP_USER_HEADERS },
   { sheetName: APP_SETTINGS_SHEET_NAME, headers: APP_SETTINGS_HEADERS }
 ];
@@ -1668,6 +1674,94 @@ function findPersonalGoal(snapshot: SheetSnapshot, ownerId: string, id: string) 
   const idColumn = snapshot.headers.indexOf("id");
   const index = snapshot.rows.findIndex((row) => normalizeCell(row[ownerColumn]) === ownerId && normalizeCell(row[idColumn]) === id);
   return index < 0 ? null : { index, goal: rowToPersonalGoal(snapshot.headers, snapshot.rows[index]) };
+}
+
+async function readTaskSheet(env: Env): Promise<SheetSnapshot> {
+  // Refresh between app and MCP requests, which can run in different isolates.
+  sheetSnapshotCache.delete(sheetCacheKey(env, PERSONAL_TASK_SHEET_NAME));
+  return readModuleSheet(env, PERSONAL_TASK_SHEET_NAME, PERSONAL_TASK_HEADERS);
+}
+
+function personalTaskRows(snapshot: SheetSnapshot, ownerId: string) {
+  const ownerColumn = snapshot.headers.indexOf("ownerId");
+  const idColumn = snapshot.headers.indexOf("id");
+  return snapshot.rows.flatMap((row, index) => {
+    if (row[ownerColumn] !== ownerId || !row[idColumn]) return [];
+    const values = rowToObject(snapshot.headers, row);
+    const task: PersonalTaskRecord = {
+      id: stringValue(values.id), title: stringValue(values.title), notes: stringValue(values.notes),
+      dueDate: stringValue(values.dueDate), completedAt: stringValue(values.completedAt),
+      createdAt: stringValue(values.createdAt), updatedAt: stringValue(values.updatedAt)
+    };
+    return [{ index, task }];
+  });
+}
+
+export async function listPersonalTasks(env: Env, ownerId: string): Promise<PersonalTaskRecord[]> {
+  return personalTaskRows(await readTaskSheet(env), ownerId).map(({ task }) => task).sort((left, right) => {
+    if (left.completedAt || right.completedAt) return right.completedAt.localeCompare(left.completedAt);
+    return (left.dueDate || "9999-12-31").localeCompare(right.dueDate || "9999-12-31") ||
+      right.createdAt.localeCompare(left.createdAt);
+  });
+}
+
+export async function createPersonalTask(env: Env, ownerId: string, id: string, input: PersonalTaskInput) {
+  const snapshot = await readTaskSheet(env);
+  const existing = personalTaskRows(snapshot, ownerId).find(({ task }) => task.id === id);
+  if (existing) return { task: existing.task, created: false };
+
+  const now = new Date().toISOString();
+  let task: PersonalTaskRecord = { ...input, id, createdAt: now, updatedAt: now, completedAt: "" };
+  const sheetId = await getSheetIdByName(env, PERSONAL_TASK_SHEET_NAME);
+  const key = await cardWriteKey(`personal-task:${ownerId}:${id}`);
+  const marker = { metadataId: key.metadataId, metadataKey: "fh_personal_task", metadataValue: key.id, visibility: "PROJECT" };
+  const batch = (requests: unknown[]) => sheetsRequest(env, ":batchUpdate", "sheet-write", {
+    method: "POST", body: JSON.stringify({ requests })
+  });
+
+  let created = true;
+  try {
+    await batch([
+      { createDeveloperMetadata: { developerMetadata: { ...marker, location: { sheetId } } } },
+      { appendCells: { sheetId, fields: "userEnteredValue", rows: [{
+        values: buildRowValues(snapshot.headers, { ...task, ownerId }).map((stringValue) => ({ userEnteredValue: { stringValue } }))
+      }] } }
+    ]);
+  } catch (error) {
+    const saved = personalTaskRows(await readTaskSheet(env), ownerId).find((row) => row.task.id === id);
+    if (!saved) throw error;
+    task = saved.task;
+    created = false;
+  }
+  // The coordinator still owns the write slot. Only keep the marker during the Sheets write and its retries.
+  try {
+    await batch([{ deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: marker } } }]);
+  } catch {
+    console.warn("[tareas] No se pudo liberar la marca temporal de creación.");
+  }
+  return { task, created };
+}
+
+export async function updatePersonalTask(env: Env, ownerId: string, id: string, patch: PersonalTaskUpdate) {
+  const snapshot = await readTaskSheet(env);
+  const match = personalTaskRows(snapshot, ownerId).find(({ task }) => task.id === id);
+  if (!match) return null;
+
+  const { completed, ...fields } = patch;
+  const now = new Date().toISOString();
+  const completedAt = completed === undefined ? match.task.completedAt : completed ? match.task.completedAt || now : "";
+  const changes = { ...fields, completedAt };
+  if (Object.entries(changes).every(([field, value]) => match.task[field as keyof typeof changes] === value)) return match.task;
+
+  const updated = { ...match.task, ...changes, updatedAt: now };
+  const data = Object.entries({ ...changes, updatedAt: now }).map(([header, value]) => ({
+    range: `${PERSONAL_TASK_SHEET_NAME}!${columnNumberToLetter(snapshot.headers.indexOf(header) + 1)}${match.index + 2}`,
+    values: [[value]]
+  }));
+  await sheetsRequest(env, "/values:batchUpdate", "sheet-write", {
+    method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data })
+  });
+  return updated;
 }
 
 export async function listAppUsers(env: Env): Promise<AppUserRecord[]> {
