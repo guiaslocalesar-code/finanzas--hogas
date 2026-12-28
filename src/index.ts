@@ -1226,9 +1226,10 @@ export default {
   async scheduled(controller: ScheduledController, env: Env) {
     const { cuentas } = await syncMercadoPagoInbox(env, undefined, new Date(controller.scheduledTime));
     for (const account of cuentas) {
-      if (account.error || account.reportesNoLeidos?.length) {
+      if (account.error || account.reportesNoLeidos?.length || account.retiros?.error || account.retiros?.reportesNoLeidos) {
         console.warn("[mercado-pago] La sincronización diaria requiere revisión", {
-          accountId: account.cuentaId, error: account.error, unreadableReports: account.reportesNoLeidos?.length
+          accountId: account.cuentaId, error: account.error, unreadableReports: account.reportesNoLeidos?.length,
+          withdrawalsError: account.retiros?.error, unreadableWithdrawalReports: account.retiros?.reportesNoLeidos
         });
       }
     }

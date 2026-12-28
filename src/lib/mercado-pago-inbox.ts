@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { comparableMercadoPagoKey, reviewMercadoPagoOutgoing } from "./mercado-pago";
+import { comparableMercadoPagoKey, reviewMercadoPagoOutgoing, syncMercadoPagoWithdrawals } from "./mercado-pago";
 import { isPaymentAccountId, paymentAccounts, type PaymentAccountId } from "./payment-accounts";
 import {
   importMercadoPagoInbox, listTransactions, readMercadoPagoInbox, writeMercadoPagoDecisions,
@@ -22,13 +22,33 @@ export const mercadoPagoInboxSelection = z.array(z.object({
 })).min(1).max(50);
 
 const savedDecision = z.object(decisionFields);
+const reportText = z.string().min(1).max(200);
+const optionalText = reportText.optional();
+const reportDetail = z.object({
+  detail: optionalText, reference: optionalText, channel: optionalText,
+  withdrawal: z.object({
+    reportId: z.string().min(1).max(128), destination: optionalText, bank: optionalText, lastFour: z.string().regex(/^\d{4}$/).optional(),
+    reason: optionalText, activityUrl: z.url().max(500).optional()
+  }).optional()
+});
 const savedOperation = z.object({
   financialId: mpId,
   sourceId: z.string().min(1),
   kind: z.enum(["payment", "transfer"]),
   detail: z.string().max(200).optional(),
-  fileName: z.string().min(1)
+  fileName: z.string().min(1),
+  report: reportDetail.optional()
 });
+const receiptDetail = z.object({
+  destinatario: z.string().trim().min(1).max(160),
+  concepto: z.string().trim().min(1).max(160).optional(),
+  tipo: z.enum(["pago", "transferencia"]).optional()
+});
+export const mercadoPagoReceipts = z.array(receiptDetail.extend({
+  cuentaId: z.enum(paymentAccounts.map(({ id }) => id)),
+  operacionId: z.string().trim().regex(/^[a-z0-9_-]{1,100}$/i),
+  monto: z.number().finite().min(0.01).max(1e12)
+})).min(1).max(50);
 const argentinaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit"
 });
@@ -47,26 +67,85 @@ async function inboxEventId(event: string, key: string) {
   return "mp-" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function inboxDetailEvent(
+  operation: Pick<MercadoPagoInboxRecord, "id" | "paymentAccountId" | "date" | "title" | "amount">,
+  eventType: "report-detail" | "receipt-detail",
+  detail: z.infer<typeof reportDetail> | z.infer<typeof receiptDetail>
+): Promise<MercadoPagoInboxRecord> {
+  const payload = JSON.stringify(detail);
+  return {
+    id: await inboxEventId(eventType, JSON.stringify([operation.id, detail])), eventType,
+    operationId: operation.id, paymentAccountId: operation.paymentAccountId,
+    date: operation.date, amount: operation.amount, title: operation.title, payload
+  };
+}
+
+function comparableReportDetail(detail: z.infer<typeof reportDetail> | undefined) {
+  if (!detail?.withdrawal) return JSON.stringify(detail);
+  const { reportId: _reportId, ...withdrawal } = detail.withdrawal;
+  return JSON.stringify({ ...detail, withdrawal });
+}
+
 export async function syncMercadoPagoInbox(env: Env, accountId?: PaymentAccountId, at = new Date()) {
   const from = argentinaDate.format(new Date(at.getTime() - (lookbackDays - 1) * 86_400_000));
   const accounts = paymentAccounts.filter(({ id }) => !accountId || id === accountId);
+  const stagedRows = await inboxState(env);
   const results = await Promise.all(accounts.map(async ({ id, holder }) => {
     try {
       const review = await reviewMercadoPagoOutgoing(env, id, undefined, lookbackDays);
-      const pending = await Promise.all(review.rows.filter((row) => row.date >= from && !row.imported).map(async (row) => ({
-        id: await inboxEventId("operation", `${id}:${row.id}`), eventType: "operation" as const,
-        paymentAccountId: id, operationId: row.id, date: row.date, amount: row.amount, title: row.title,
-        payload: JSON.stringify({
-          financialId: row.id, sourceId: row.sourceId, kind: row.kind, detail: row.detail, fileName: row.fileName
-        })
-      })));
+      const withdrawals = review.connected ? await syncMercadoPagoWithdrawals(env, id, from, at).catch((error) => ({
+        rows: [], unreadable: 0, pending: false,
+        requestError: error instanceof AppError ? error.message : "No se pudo consultar el reporte de Retiros."
+      })) : { rows: [], unreadable: 0, pending: false, requestError: undefined };
+      const withdrawalsByKey = new Map(withdrawals.rows.slice().reverse().map(({ sourceId, amount, ...detail }) =>
+        [JSON.stringify([sourceId, Math.round(amount * 100)]), detail]));
+      const staged = new Map(stagedRows.filter((row) => row.paymentAccountId === id).map((row) =>
+        [JSON.stringify([row.sourceId, Math.round(row.amount * 100)]), row]));
+      const recent = new Map<string, (typeof review.rows)[number]>();
+      for (const row of review.rows) {
+        if (row.date < from) continue;
+        const key = JSON.stringify([row.sourceId, Math.round(row.amount * 100)]);
+        const previous = recent.get(key);
+        if (!previous || row.imported || (!previous.imported && row.kind === "transfer" && previous.kind !== "transfer")) {
+          recent.set(key, row);
+        }
+      }
+      const pending = await Promise.all([...recent].filter(([, row]) => !row.imported).map(async ([key, row]) => {
+        const existing = staged.get(key);
+        const previousReport = existing?.report;
+        const latestWithdrawal = withdrawalsByKey.get(key);
+        const detail = reportDetail.parse({
+          detail: row.detail ?? previousReport?.detail ?? existing?.detail,
+          reference: row.reference ?? previousReport?.reference,
+          channel: row.channel ?? previousReport?.channel,
+          withdrawal: latestWithdrawal ?? previousReport?.withdrawal
+        });
+        const hasDetail = Boolean(detail.detail || detail.reference || detail.channel || detail.withdrawal);
+        const operation: MercadoPagoInboxRecord = {
+          id: existing?.id ?? await inboxEventId("operation", JSON.stringify([id, key])), eventType: "operation",
+          paymentAccountId: id, operationId: row.id, date: row.date, amount: row.amount, title: row.title,
+          payload: JSON.stringify({
+            financialId: row.id, sourceId: row.sourceId, kind: row.kind, detail: row.detail, fileName: row.fileName,
+            report: hasDetail ? detail : undefined
+          })
+        };
+        return {
+          operation: existing ? undefined : operation,
+          detail: existing && hasDetail && comparableReportDetail(previousReport) !== comparableReportDetail(detail)
+            ? await inboxDetailEvent(operation, "report-detail", detail) : undefined
+        };
+      }));
       let nuevas = 0;
-      for (let index = 0; index < pending.length; index += 100) {
-        nuevas += (await importMercadoPagoInbox(env, pending.slice(index, index + 100))).imported;
+      let detallesNuevos = 0;
+      for (let index = 0; index < pending.length; index += 50) {
+        const batch = pending.slice(index, index + 50);
+        nuevas += (await importMercadoPagoInbox(env, batch.flatMap(({ operation }) => operation ? [operation] : []))).imported;
+        detallesNuevos += (await importMercadoPagoInbox(env, batch.flatMap(({ detail }) => detail ? [detail] : []))).imported;
       }
       return {
-        cuentaId: id, titular: holder, conectada: review.connected, nuevas, desde: from,
-        reportes: review.reports.length, reportesNoLeidos: review.unreadableReports
+        cuentaId: id, titular: holder, conectada: review.connected, nuevas, detallesNuevos, desde: from,
+        reportes: review.reports.length, reportesNoLeidos: review.unreadableReports,
+        retiros: { enPreparacion: withdrawals.pending, reportesNoLeidos: withdrawals.unreadable, error: withdrawals.requestError }
       };
     } catch (error) {
       return {
@@ -82,16 +161,51 @@ async function inboxState(env: Env) {
   const rows = await readMercadoPagoInbox(env);
   const decisions = new Map(rows.filter((row) => row.eventType === "decision")
     .map((row) => [row.operationId, storedPayload(row.payload, savedDecision)]));
+  const reports = new Map<string, z.infer<typeof reportDetail>>();
+  const receipts = new Map<string, z.infer<typeof receiptDetail>>();
+  for (const row of rows) {
+    if (row.eventType === "report-detail") {
+      const detail = storedPayload(row.payload, reportDetail);
+      reports.set(row.operationId, { ...reports.get(row.operationId), ...detail });
+    } else if (row.eventType === "receipt-detail") {
+      receipts.set(row.operationId, storedPayload(row.payload, receiptDetail));
+    }
+  }
   return rows.flatMap((row) => {
     if (row.eventType !== "operation" || !isPaymentAccountId(row.paymentAccountId)) return [];
     const amount = Number(row.amount);
     if (!row.id || !Number.isFinite(amount) || amount <= 0) return [];
+    const operation = storedPayload(row.payload, savedOperation);
+    const report = reports.get(row.id) ?? operation.report;
+    const receipt = receipts.get(row.id);
+    const kind = report?.withdrawal || receipt?.tipo === "transferencia" ? "transfer" : operation.kind;
     return [{
-      ...storedPayload(row.payload, savedOperation),
+      ...operation, detail: report?.detail ?? operation.detail, kind, report, receipt,
       id: row.id, paymentAccountId: row.paymentAccountId, date: row.date,
       amount, title: row.title, decision: decisions.get(row.id)
     }];
   });
+}
+
+export async function saveMercadoPagoReceipts(env: Env, receipts: z.infer<typeof mercadoPagoReceipts>) {
+  const inbox = await inboxState(env);
+  const records: MercadoPagoInboxRecord[] = [];
+  const unresolved: { cuentaId: PaymentAccountId; operacionId: string }[] = [];
+  const seen = new Set<string>();
+  for (const { cuentaId, operacionId, monto, ...detail } of receipts) {
+    const matches = inbox.filter((row) => row.paymentAccountId === cuentaId && row.sourceId === operacionId &&
+      Math.round(row.amount * 100) === Math.round(monto * 100));
+    if (matches.length !== 1) {
+      unresolved.push({ cuentaId, operacionId });
+      continue;
+    }
+    const [operation] = matches;
+    if (seen.has(operation.id)) throw new AppError("validate", "Enviá un solo comprobante por operación.", undefined, 400);
+    seen.add(operation.id);
+    records.push(await inboxDetailEvent(operation, "receipt-detail", detail));
+  }
+  const { imported, skipped } = await importMercadoPagoInbox(env, records);
+  return { comprobantesVinculados: imported, yaVinculados: skipped, sinCoincidenciaUnica: unresolved };
 }
 
 export async function listMercadoPagoInbox(env: Env, accountId?: PaymentAccountId, state = "pendiente") {
@@ -135,7 +249,7 @@ export async function classifyMercadoPagoInbox(env: Env, selection: z.infer<type
         continue;
       }
 
-      const title = decision.concepto || row.detail || row.title;
+      const title = decision.concepto || row.receipt?.concepto || row.receipt?.destinatario || row.detail || row.title;
       const isExpense = decision.clasificacion === "hogar" && decision.registrarComo === "gasto";
       if (isExpense && !existingExpenses.has(row.financialId)) {
         const key = comparableMercadoPagoKey({ date: row.date, amount: row.amount, type: "expense" });

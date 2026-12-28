@@ -301,7 +301,10 @@ Activá la generación periódica de **Todas las transacciones** en cada cuenta 
 
 El Worker descarga los reportes disponibles a las **6:00 de Argentina**, con una segunda consulta a las **7:00** para incorporar los que Mercado Pago publique más tarde. Examina hasta siete reportes recientes de las cuentas conectadas y agrega los pagos y transferencias salientes aprobados de los últimos siete días a `BandejaMercadoPago`, sin duplicar operaciones. Los pendientes permanecen en la bandeja hasta que se clasifican.
 
-- `revisar_bandeja_mercado_pago` devuelve los pendientes por defecto. Admite cuenta, fechas, estado y paginación.
+La bandeja conserva la descripción, la referencia y el canal de los reportes de transacciones cuando están disponibles. El Worker consulta los reportes de Retiros de cada cuenta y solicita el del día anterior si todavía falta. El cruce exige la misma cuenta, número de operación e importe. El reporte de Retiros puede aportar titular enmascarado, banco, últimos cuatro dígitos, motivo y enlace a Actividad. Retiros debe tener una configuración de columnas en Mercado Pago que incluya `withdraw_id` y `amount`. Una demora en estos reportes permite seguir revisando las operaciones que ya llegaron.
+
+- `revisar_bandeja_mercado_pago` devuelve los pendientes de ambas cuentas por defecto, con datos del reporte y del comprobante. Admite cuenta, fechas, estado, paginación y `soloSinDetalle`.
+- `vincular_comprobantes_mercado_pago` completa el comercio o destinatario en lote. Usa `cuentaId`, `operacionId`, `monto` y `destinatario`, con `concepto` y `tipo` opcionales. Vincula solo coincidencias únicas de la bandeja. Los datos del comprobante se conservan como un evento separado de la clasificación.
 - `clasificar_bandeja_mercado_pago` recibe los IDs de bandeja elegidos por el usuario, una clasificación (`hogar`, `aparte` o `descartar`) y, si corresponde, `concepto` y `categoria`. Los pagos de hogar se guardan como gastos. Una transferencia de hogar se guarda sin sumar a los gastos, salvo que el usuario indique explícitamente `registrarComo: "gasto"`, por ejemplo al haber pagado un sueldo. Aparte y descartar quedan registrados únicamente en la bandeja.
 - `sincronizar_bandeja_mercado_pago` adelanta la lectura de reportes sin registrar gastos.
 

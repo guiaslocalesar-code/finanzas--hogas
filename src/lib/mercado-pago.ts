@@ -4,6 +4,7 @@ import { importMercadoPagoTransfers, importTransactions, listMercadoPagoTransfer
 import { AppError, type Env, type TransactionRecord, type TransactionType } from "./types";
 
 const reportEndpoint = "https://api.mercadopago.com/v1/account/settlement_report";
+const withdrawalsEndpoint = "https://api.mercadopago.com/v1/reporting/operations/activities_withdraw/statements";
 const maxReportBytes = 2 * 1024 * 1024;
 const maxRows = 5000;
 export const maxMercadoPagoRequestBytes = maxReportBytes * 2 + 32_768;
@@ -38,7 +39,7 @@ const requiredHeaders = [
 ];
 const excludedTypes = new Set(["WITHDRAWAL", "WITHDRAWAL_CANCEL", "PAYOUT", "TRANSFER", "MONEY_TRANSFER", "DEPOSIT", "TOPUP", "CASH_IN", "CASH_OUT"]);
 const excludedMethods = new Set(["money_transfer", "payout", "withdrawal", "topup", "cash_in", "cash_out"]);
-const outgoingTransferTypes = new Set(["WITHDRAWAL", "TRANSFER", "MONEY_TRANSFER"]);
+const outgoingTransferTypes = new Set(["WITHDRAWAL", "TRANSFER", "MONEY_TRANSFER", "PAYOUT", "PAYOUTS"]);
 const argentinaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit"
 });
@@ -54,6 +55,8 @@ type Candidate = {
   type: TransactionType;
   kind: "payment" | "transfer";
   detail?: string;
+  reference?: string;
+  channel?: string;
 };
 
 function mercadoPagoConnected(env: Env, accountId: PaymentAccountId) {
@@ -63,11 +66,13 @@ function mercadoPagoConnected(env: Env, accountId: PaymentAccountId) {
 
 const mercadoPagoIdentity = z.object({ id: z.union([z.string(), z.number()]), site_id: z.string(), tags: z.array(z.string()).optional() });
 
-async function mercadoPagoRequest(url: string, token: string): Promise<Response> {
+async function mercadoPagoRequest(url: string, token: string, body?: object): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
+      method: body ? "POST" : "GET",
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
       // Older Workers compatibility dates reject "error" before sending the request.
       // Leave redirects unfollowed so the Bearer token stays with the configured API host.
       redirect: "manual",
@@ -76,7 +81,7 @@ async function mercadoPagoRequest(url: string, token: string): Promise<Response>
   } catch {
     throw new AppError("sheet-read", "Mercado Pago no respondió. Volvé a intentar o subí el CSV.", undefined, 502);
   }
-  if (!response.ok) {
+  if (!response.ok && !(body && response.status === 409)) {
     const error = response.status === 401 || response.status === 403
       ? "Mercado Pago rechazó el acceso a los reportes. Revisá la credencial y los permisos de la cuenta."
       : "Mercado Pago no pudo entregar el reporte. Volvé a intentar o subí el CSV.";
@@ -85,7 +90,7 @@ async function mercadoPagoRequest(url: string, token: string): Promise<Response>
   return response;
 }
 
-async function reportRequest(env: Env, accountId: PaymentAccountId, path: string): Promise<Response> {
+async function verifiedMercadoPagoToken(env: Env, accountId: PaymentAccountId) {
   const { token, userId } = mercadoPagoAccountCredentials(env, accountId);
   if (!token || !mercadoPagoConnected(env, accountId)) {
     throw new AppError("env", "La consulta por API todavía no está conectada para esta cuenta.", undefined, 503);
@@ -95,13 +100,17 @@ async function reportRequest(env: Env, accountId: PaymentAccountId, path: string
   if (!identity.success || String(identity.data.id) !== userId || identity.data.site_id !== "MLA" || identity.data.tags?.includes("test_user")) {
     throw new AppError("validate", "La credencial de Mercado Pago no corresponde a la cuenta argentina configurada.", undefined, 409);
   }
-  return mercadoPagoRequest(reportEndpoint + path, token);
+  return token;
 }
 
 export async function listMercadoPagoReports(env: Env, accountId: PaymentAccountId) {
   const connected = mercadoPagoConnected(env, accountId);
   if (!connected) return { connected, reports: [] };
-  const response = await reportRequest(env, accountId, "/list");
+  return { connected, reports: await listSettlementReports(await verifiedMercadoPagoToken(env, accountId)) };
+}
+
+async function listSettlementReports(token: string) {
+  const response = await mercadoPagoRequest(reportEndpoint + "/list", token);
   const data: unknown = await response.json().catch(() => null);
   if (!Array.isArray(data)) {
     throw new AppError("parse", "Mercado Pago devolvió un listado de reportes inesperado.", undefined, 502);
@@ -115,12 +124,19 @@ export async function listMercadoPagoReports(env: Env, accountId: PaymentAccount
     return [{ fileName: report.file_name, beginDate: report.begin_date ?? "", endDate: report.end_date ?? "" }];
   });
   reports.sort((a, b) => b.endDate.localeCompare(a.endDate) || b.fileName.localeCompare(a.fileName));
-  return { connected, reports: reports.slice(0, 30) };
+  return reports.slice(0, 30);
 }
 
 async function reportText(env: Env, accountId: PaymentAccountId, source: Source) {
   if (source.kind === "csv") return source.csv;
-  const response = await reportRequest(env, accountId, "/" + encodeURIComponent(source.fileName));
+  const token = await verifiedMercadoPagoToken(env, accountId);
+  return readReportText(await mercadoPagoRequest(reportEndpoint + "/" + encodeURIComponent(source.fileName), token));
+}
+
+async function readReportText(response: Response) {
+  if (/zip/i.test(response.headers.get("Content-Type") ?? "")) {
+    throw new AppError("parse", "Mercado Pago devolvió un reporte comprimido. Usá un período más corto.");
+  }
   if (!response.body) return "";
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -189,6 +205,88 @@ const operationNames = {
   REFUND: { income: "Devolución recibida", expense: "Devolución emitida" }
 } satisfies Record<string, Record<TransactionType, string>>;
 
+function reportField(value: string | undefined) {
+  const text = value?.replace(/\s+/g, " ").trim().slice(0, 200);
+  return text && !/^(?:null|n\/a|undefined|-+)$/i.test(text) ? text : undefined;
+}
+
+function reportAmount(value: string) {
+  return /^[+-]?\d{1,12}([.,]\d{1,2})?$/.test(value) ? Number(value.replace(",", ".")) : NaN;
+}
+
+const withdrawalStatements = z.object({ results: z.array(z.object({
+  id: z.string().regex(/^[a-z0-9_-]{1,128}$/i), status: z.string(),
+  date_start: z.string().nullish(), date_end: z.string().nullish()
+})) });
+
+function withdrawalActivityUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.origin === "https://www.mercadopago.com.ar" && url.pathname.startsWith("/activities/") && url.pathname.length <= 450) {
+      return url.origin + url.pathname;
+    }
+  } catch { /* El campo puede venir vacío. */ }
+  return undefined;
+}
+
+export function parseMercadoPagoWithdrawals(csv: string) {
+  const [headers = [], ...rows] = parseCsv(csv);
+  const columns = new Map(headers.map((header, index) => [header.toLowerCase(), index]));
+  if (!columns.has("withdraw_id") || !columns.has("amount")) {
+    throw new AppError("parse", "El reporte de Retiros no incluye el ID y el importe.");
+  }
+  return rows.flatMap((cells) => {
+    const field = (key: string) => cells[columns.get(key) ?? -1] ?? "";
+    const sourceId = field("withdraw_id");
+    const amount = Math.abs(reportAmount(field("amount")));
+    if (!/^[a-z0-9_-]{1,100}$/i.test(sourceId) || !amount || !Number.isFinite(amount) ||
+        /reject|cancel|pend|fail|revert|revers/i.test(field("status"))) return [];
+    const destination = reportField(field("bank_account_holder"));
+    const bank = reportField(field("bank_name"));
+    const lastFour = field("bank_account_number").match(/\d{4}$/)?.[0];
+    const reason = reportField(field("payout_desc"));
+    const activityUrl = withdrawalActivityUrl(field("activity_url"));
+    return [{ sourceId, amount, destination, bank, lastFour, reason, activityUrl }];
+  });
+}
+
+export async function syncMercadoPagoWithdrawals(env: Env, accountId: PaymentAccountId, from: string, at: Date) {
+  const token = await verifiedMercadoPagoToken(env, accountId);
+  const response = await mercadoPagoRequest(withdrawalsEndpoint + "?size=15&page=1", token);
+  const { results } = withdrawalStatements.parse(await response.json());
+  const yesterday = argentinaDate.format(new Date(at.getTime() - 86_400_000));
+  const start = `${yesterday}T00:00:00.000-03:00`;
+  const end = `${yesterday}T23:59:59.999-03:00`;
+  const covered = results.some((row) => ["pending", "available", "empty"].includes(row.status) &&
+    Date.parse(row.date_start ?? "") <= Date.parse(start) && Date.parse(row.date_end ?? "") >= Date.parse(end) - 999);
+
+  const recent = results.filter((row) => row.status === "available" &&
+    Date.parse(row.date_end ?? "") >= Date.parse(`${from}T00:00:00-03:00`))
+    .sort((a, b) => Date.parse(b.date_end ?? "") - Date.parse(a.date_end ?? "")).slice(0, 3);
+  const files = await Promise.allSettled(recent.map(async ({ id }) => parseMercadoPagoWithdrawals(await readReportText(
+    await mercadoPagoRequest(`${withdrawalsEndpoint}/${encodeURIComponent(id)}/download?format=CSV`, token)
+  )).map((row) => ({ ...row, reportId: id }))));
+
+  let requested = false;
+  let requestError: string | undefined;
+  if (!covered) {
+    try {
+      const request = await mercadoPagoRequest(withdrawalsEndpoint, token, {
+        file_format: "application/csv", filters: { creation_date: { range: { gte: start, lte: end } } }
+      });
+      requested = request.ok || request.status === 409;
+    } catch (error) {
+      requestError = error instanceof AppError ? error.message : "No se pudo solicitar el reporte de Retiros.";
+    }
+  }
+  return {
+    rows: files.flatMap((file) => file.status === "fulfilled" ? file.value : []),
+    unreadable: files.filter((file) => file.status === "rejected").length,
+    pending: requested || results.some((row) => row.status === "pending" && Date.parse(row.date_end ?? "") >= Date.parse(start)),
+    requestError
+  };
+}
+
 export async function parseMercadoPagoReport(csv: string, expectedUserId?: string, outgoingAccount?: PaymentAccountId) {
   if (new TextEncoder().encode(csv).byteLength > maxReportBytes) {
     throw new AppError("validate", "El CSV supera 2 MB. Generá un reporte para un período más corto.", undefined, 413);
@@ -231,7 +329,7 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
     }
     const sourceId = column("SOURCE_ID");
     const money = column("SETTLEMENT_NET_AMOUNT");
-    const amount = /^[+-]?\d{1,12}([.,]\d{1,2})?$/.test(money) ? Number(money.replace(",", ".")) : NaN;
+    const amount = reportAmount(money);
     const timestamp = column("SETTLEMENT_DATE");
     const recordedDate = /^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? new Date(timestamp) : new Date(NaN);
     if (!/^[a-z0-9_-]{1,100}$/i.test(sourceId) || !amount || !Number.isFinite(amount) || !Number.isFinite(recordedDate.getTime())) {
@@ -263,7 +361,9 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
       amount: Math.abs(amount),
       type,
       kind: transfer ? "transfer" : "payment",
-      ...(outgoingAccount && column("DESCRIPTION") ? { detail: column("DESCRIPTION").replace(/\s+/g, " ").slice(0, 200) } : {})
+      detail: reportField(column("DESCRIPTION")),
+      reference: reportField(column("EXTERNAL_REFERENCE")),
+      channel: reportField([column("BUSINESS_UNIT"), column("SUB_UNIT")].filter(Boolean).join(" · "))
     });
   }
   for (const [identity, candidate] of candidates) {
@@ -342,13 +442,14 @@ export async function reviewMercadoPagoOutgoing(env: Env, accountId: PaymentAcco
     return { connected: true, reports: [], rows: preview.rows.map((row) => ({ ...row, fileName })), unreadableReports: [] };
   }
 
-  const { connected, reports } = await listMercadoPagoReports(env, accountId);
+  if (!mercadoPagoConnected(env, accountId)) return { connected: false, reports: [], rows: [], unreadableReports: [] };
+  const token = await verifiedMercadoPagoToken(env, accountId);
+  const reports = await listSettlementReports(token);
   const { userId } = mercadoPagoAccountCredentials(env, accountId);
   const newest = reports.slice(0, reportLimit);
   const parsed = await Promise.allSettled(newest.map(async ({ fileName }) =>
-    parseMercadoPagoReport(await reportText(env, accountId, { kind: "report", fileName }), userId, accountId)));
-  const filesById = new Map<string, string>();
-  const candidates: Candidate[] = [];
+    parseMercadoPagoReport(await readReportText(await mercadoPagoRequest(reportEndpoint + "/" + encodeURIComponent(fileName), token)), userId, accountId)));
+  const byId = new Map<string, Candidate & { fileName: string }>();
   const unreadableReports: string[] = [];
   for (const [index, result] of parsed.entries()) {
     const { fileName } = newest[index];
@@ -357,15 +458,20 @@ export async function reviewMercadoPagoOutgoing(env: Env, accountId: PaymentAcco
       continue;
     }
     for (const row of result.value.candidates) {
-      if (filesById.has(row.id)) continue;
-      filesById.set(row.id, fileName);
-      candidates.push(row);
+      const previous = byId.get(row.id);
+      if (!previous) byId.set(row.id, { ...row, fileName });
+      else {
+        previous.detail ??= row.detail;
+        previous.reference ??= row.reference;
+        previous.channel ??= row.channel;
+      }
     }
   }
+  const candidates = [...byId.values()];
   candidates.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   const rows = await describeImport(env, accountId, candidates);
   return {
-    connected, reports, unreadableReports,
-    rows: rows.map((row) => ({ ...row, fileName: filesById.get(row.id)! }))
+    connected: true, reports, unreadableReports,
+    rows: rows.map((row) => ({ ...row, fileName: byId.get(row.id)!.fileName }))
   };
 }

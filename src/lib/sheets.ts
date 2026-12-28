@@ -175,7 +175,7 @@ const MP_INBOX_HEADERS = ["id", "eventType", "paymentAccountId", "operationId", 
 type MercadoPagoSheetRecord = { id: string; amount?: number };
 
 export type MercadoPagoInboxRecord = MercadoPagoSheetRecord & {
-  eventType: "operation" | "decision";
+  eventType: "operation" | "decision" | "report-detail" | "receipt-detail";
   paymentAccountId: PaymentAccountId;
   operationId: string;
   date: string;

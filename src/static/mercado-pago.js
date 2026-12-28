@@ -175,13 +175,14 @@ function renderMercadoPagoReview() {
   textAt("mercadoPagoExcluded", summary.join(" · "));
   byId("mercadoPagoRows").innerHTML = currentMercadoPagoRows(state).map((row) => {
     const selected = state.selection.get(row.id);
-    const title = `${row.title} · ${displayMoney(row.amount)}`;
+    const description = row.detail || row.title;
+    const title = `${description} · ${displayMoney(row.amount)}`;
     const categories = [...new Set([...(CATS[row.type] || []), row.category])];
     const notes = row.imported ? "Ya importado" : row.similar ? "Posible duplicado · ya hay un movimiento del mismo monto, fecha y tipo" : "";
     return `<article class="mp-import-row" data-mp-id="${esc(row.id)}">
       <label class="mp-import-checkbox">
         <input type="checkbox" aria-label="${esc(title)}" ${row.imported || state.busy ? "disabled" : ""} ${selected ? "checked" : ""}>
-        <span><strong>${esc(row.title)}</strong><small>${esc(displayDate(row.date))} · N.º ${esc(row.sourceId)}</small></span>
+        <span><strong>${esc(description)}</strong><small>${esc([displayDate(row.date), row.channel, `N.º ${row.sourceId}`].filter(Boolean).join(" · "))}</small></span>
         <strong class="${row.type === "income" ? "money-in" : "money-out"}">${row.type === "expense" ? "−" : "+"}${esc(displayMoney(row.amount))}</strong>
       </label>
       ${notes ? `<p class="hint mp-import-note">${esc(notes)}</p>` : ""}
