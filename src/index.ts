@@ -9,9 +9,11 @@ import { runParserSmokeTests } from "./lib/pdf-statements";
 import { paymentAccounts, validatePaymentAccount } from "./lib/payment-accounts";
 import {
   commitMercadoPagoImport, listMercadoPagoReports, maxMercadoPagoRequestBytes, mercadoPagoAccountInput,
-  mercadoPagoCommitInput, mercadoPagoPreviewInput, previewMercadoPagoImport
+  mercadoPagoCommitInput, mercadoPagoCsvInput, mercadoPagoPreviewInput, previewMercadoPagoImport
 } from "./lib/mercado-pago";
-import { syncMercadoPagoInbox } from "./lib/mercado-pago-inbox";
+import {
+  importMercadoPagoAccountStatement, listMercadoPagoInbox, mercadoPagoPreviewWithInbox, presentMercadoPagoInbox, syncMercadoPagoInbox
+} from "./lib/mercado-pago-inbox";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
@@ -1123,15 +1125,33 @@ app.get("/api/mercado-pago/reports", async (c) => {
   return c.json(await listMercadoPagoReports(c.env, account.data));
 });
 
+app.get("/api/mercado-pago/inbox", async (c) => {
+  const filters = z.object({
+    accountId: mercadoPagoAccountInput.optional(), page: z.coerce.number().int().min(1).max(1000).default(1)
+  }).safeParse(c.req.query());
+  if (!filters.success) return c.json({ error: "Revisá la cuenta y la página que elegiste." }, 400);
+  const { accountId, page } = filters.data;
+  const rows = (await listMercadoPagoInbox(c.env, accountId)).reverse();
+  const start = (page - 1) * 30;
+  return c.json({ items: rows.slice(start, start + 30).map(presentMercadoPagoInbox), total: rows.length, page, pageSize: 30 });
+});
+
 app.use("/api/mercado-pago/import/*", bodyLimit({
   maxSize: maxMercadoPagoRequestBytes,
   onError: (c) => c.json({ error: "El reporte es demasiado grande. Generá un CSV para un período más corto." }, 413)
 }));
 
+app.post("/api/mercado-pago/import/account-statement", async (c) => {
+  const input = z.object({ accountId: mercadoPagoAccountInput, csv: mercadoPagoCsvInput }).safeParse(await safeJson(c));
+  if (!input.success) return c.json({ error: "Elegí el titular y un resumen de cuenta en CSV." }, 400);
+  return c.json(await importMercadoPagoAccountStatement(c.env, input.data.accountId, input.data.csv));
+});
+
 app.post("/api/mercado-pago/import/preview", async (c) => {
   const input = mercadoPagoPreviewInput.safeParse(await safeJson(c));
   if (!input.success) return c.json({ error: "Elegí una cuenta y un reporte CSV válido." }, 400);
-  return c.json(await previewMercadoPagoImport(c.env, input.data));
+  const preview = await previewMercadoPagoImport(c.env, input.data);
+  return c.json({ ...preview, rows: await mercadoPagoPreviewWithInbox(c.env, input.data.accountId, preview.rows) });
 });
 
 app.post("/api/mercado-pago/import/commit", async (c) => {

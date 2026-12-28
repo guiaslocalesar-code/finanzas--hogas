@@ -12,8 +12,8 @@ import {
 } from "./mercado-pago";
 import { paymentAccounts } from "./payment-accounts";
 import {
-  classifyMercadoPagoInbox, listMercadoPagoInbox, mercadoPagoClassification, mercadoPagoInboxSelection,
-  mercadoPagoReceipts, saveMercadoPagoReceipts, syncMercadoPagoInbox
+  classifyMercadoPagoInbox, importMercadoPagoAccountStatement, listMercadoPagoInbox, mercadoPagoClassification, mercadoPagoInboxSelection,
+  mercadoPagoReceipts, presentMercadoPagoInbox, saveMercadoPagoReceipts, syncMercadoPagoInbox
 } from "./mercado-pago-inbox";
 
 const mercadoPagoAccountField = z.enum(["mp-leandro", "mp-johana"]).describe("mp-leandro para Leandro Mercado. mp-johana para Johana Zamudio.");
@@ -223,23 +223,19 @@ function registerMercadoPagoTools(server: McpServer, env: Env) {
     if (desde && hasta && desde > hasta) throw new Error("La fecha inicial debe ser anterior o igual a la final.");
     const ranged = (await listMercadoPagoInbox(env, cuentaId, estado))
       .filter((row) => (!desde || row.date >= desde) && (!hasta || row.date <= hasta));
-    const unidentified = ranged.filter((row) => !row.receipt && !row.detail && !row.report?.withdrawal?.destination &&
+    const unidentified = ranged.filter((row) => !row.receipt && !row.statement && !row.detail && !row.report?.withdrawal?.destination &&
       !row.report?.withdrawal?.lastFour && !row.report?.withdrawal?.activityUrl);
     const rows = soloSinDetalle ? unidentified : ranged;
     const start = (pagina - 1) * limite;
     return result({ estado, pagina, cantidad: rows.length, sinDetalle: unidentified.length, hayMas: start + limite < rows.length, moneda: "ARS",
-      operaciones: rows.slice(start, start + limite).map((row) => ({
-        id: row.id, cuentaId: row.paymentAccountId, titular: paymentAccounts.find((account) => account.id === row.paymentAccountId)?.holder,
-        fecha: row.date, monto: row.amount, titulo: row.receipt?.destinatario ?? row.title,
-        comprobante: row.receipt, detalleReporte: row.detail, referencia: row.report?.reference, canal: row.report?.channel,
-        titularDestinoEnmascarado: row.report?.withdrawal?.destination, bancoDestino: row.report?.withdrawal?.bank,
-        ultimosCuatroDestino: row.report?.withdrawal?.lastFour, motivoRetiro: row.report?.withdrawal?.reason,
-        enlaceActividad: row.report?.withdrawal?.activityUrl,
-        tipo: row.kind === "transfer" ? "transferencia" : "pago",
-        operacionId: row.sourceId, decision: row.decision
-      }))
+      operaciones: rows.slice(start, start + limite).map(presentMercadoPagoInbox)
     });
   });
+
+  server.registerTool("importar_resumen_cuenta_mercado_pago", {
+    description: "Carga en la bandeja el CSV de Resumen de cuenta de Mercado Pago para la cuenta en pesos que indique el usuario. Une las descripciones y destinatarios por cuenta, número e importe. Los pagos y transferencias nuevos quedan pendientes de revisión. Usa solo el CSV que entregó el usuario.",
+    inputSchema: { cuentaId: mercadoPagoAccountField, csv: mercadoPagoCsvInput }, annotations: writeAction
+  }, async ({ cuentaId, csv }) => result(await importMercadoPagoAccountStatement(env, cuentaId, csv)));
 
   server.registerTool("vincular_comprobantes_mercado_pago", {
     description: "Completa los destinatarios o comercios en la bandeja usando comprobantes entregados por el usuario. Vincula por cuenta, ID de operación e importe en ARS. Usá solo datos legibles del comprobante y omití DNI, CBU/CVU completos y demás datos de identificación. Devuelve las operaciones sin coincidencia única para revisar juntas. No crea ni clasifica movimientos.",

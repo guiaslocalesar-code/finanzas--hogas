@@ -214,6 +214,48 @@ function reportAmount(value: string) {
   return /^[+-]?\d{1,12}([.,]\d{1,2})?$/.test(value) ? Number(value.replace(",", ".")) : NaN;
 }
 
+export function parseMercadoPagoAccountStatement(csv: string) {
+  if (new TextEncoder().encode(csv).byteLength > maxReportBytes) {
+    throw new AppError("validate", "El resumen supera 2 MB. Exportá un período más corto.", undefined, 413);
+  }
+  const table = parseCsv(csv);
+  const required = ["RELEASE_DATE", "TRANSACTION_TYPE", "REFERENCE_ID", "TRANSACTION_NET_AMOUNT", "PARTIAL_BALANCE"];
+  const headerRow = table.findIndex((row) => required.every((name) => row.includes(name)));
+  if (headerRow < 0) {
+    throw new AppError("validate", "Subí el CSV descargado desde Resumen de cuenta de Mercado Pago.", undefined, 400);
+  }
+  const columns = new Map(table[headerRow].map((field, index) => [field, index]));
+  let otrosEgresos = 0;
+  const rows = table.slice(headerRow + 1).flatMap((cells) => {
+    const field = (key: string) => cells[columns.get(key)!] ?? "";
+    const rawAmount = field("TRANSACTION_NET_AMOUNT");
+    if (!/^-(?:\d{1,3}(?:\.\d{3})+|\d{1,12}),\d{2}$/.test(rawAmount)) return [];
+    const [, day, month, year] = field("RELEASE_DATE").match(/^(\d{2})-(\d{2})-(\d{4})$/) ?? [];
+    const date = `${year}-${month}-${day}`;
+    const sourceId = field("REFERENCE_ID");
+    const description = reportField(field("TRANSACTION_TYPE"));
+    const type = description?.match(/^(transferencia enviada|retiro|pago|compra)\b/i)?.[1]?.toLowerCase();
+    const amount = Math.abs(reportAmount(rawAmount.replace(/\./g, "")));
+    if (!z.iso.date().safeParse(date).success || !/^[a-z0-9_-]{1,100}$/i.test(sourceId) ||
+        !type || !description || !amount || !Number.isFinite(amount)) {
+      otrosEgresos++;
+      return [];
+    }
+    const kind = type === "transferencia enviada" || type === "retiro" ? "transfer" as const : "payment" as const;
+    return [{ sourceId, date, amount, description, kind }];
+  });
+  return { rows, otrosEgresos };
+}
+
+async function financialId(identity: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  return "mp-" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function mercadoPagoOutgoingId(accountId: PaymentAccountId, sourceId: string, kind: Candidate["kind"]) {
+  return financialId(JSON.stringify(kind === "transfer" ? [accountId, sourceId, "transfer-out"] : [sourceId, "SETTLEMENT", "expense"]));
+}
+
 const withdrawalStatements = z.object({ results: z.array(z.object({
   id: z.string().regex(/^[a-z0-9_-]{1,128}$/i), status: z.string(),
   date_start: z.string().nullish(), date_end: z.string().nullish()
@@ -367,8 +409,7 @@ export async function parseMercadoPagoReport(csv: string, expectedUserId?: strin
     });
   }
   for (const [identity, candidate] of candidates) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
-    candidate.id = "mp-" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    candidate.id = await financialId(identity);
   }
   return { candidates: [...candidates.values()].sort((a, b) => b.date.localeCompare(a.date)), excluded };
 }

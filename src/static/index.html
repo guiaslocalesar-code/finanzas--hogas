@@ -370,8 +370,9 @@
         <section class="sheet-card" id="mercadoPagoSettingsCard" hidden>
           <div class="sheet-hdr mp-settings-heading">
             <img src="/card-logos/mercado-pago.jpg" width="32" height="32" alt="">
-            <div><h2 class="sheet-title">Mercado Pago</h2><p class="sheet-sub">Importá movimientos de cada billetera</p></div>
+            <div><h2 class="sheet-title">Mercado Pago</h2><p class="sheet-sub">Revisá pagos y transferencias de ambas cuentas</p></div>
           </div>
+          <div class="settings-line"><span>Pendientes para clasificar</span><button class="mini-btn primary" type="button" onclick="openMercadoPagoInbox()">Ver bandeja</button></div>
           <div id="mercadoPagoAccounts"></div>
         </section>
         <div class="sheet-card" id="dotSettingsCard" hidden>
@@ -1077,8 +1078,37 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       </section>
     </div>
   </dialog>
+  <dialog class="overlay finance-drawer" id="mercadoPagoInboxDrawer" aria-labelledby="mercadoPagoInboxTitle">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2 class="modal-title" id="mercadoPagoInboxTitle">Bandeja de Mercado Pago</h2>
+        <button class="btn-icon" type="button" onclick="this.closest('dialog').close()" aria-label="Cerrar">×</button>
+      </div>
+      <details id="mercadoPagoStatementHelp">
+        <summary>Completar detalle con un resumen de cuenta</summary>
+        <p class="hint">Usá el CSV de <a href="https://www.mercadopago.com.ar/balance/reports/account_status" target="_blank" rel="noopener">Resumen de cuenta</a> para traer comercios, destinatarios y conceptos a la bandeja. La clasificación sigue pendiente.</p>
+        <form onsubmit="uploadMercadoPagoAccountStatement(event)">
+          <div class="fgrp"><label class="flbl" for="mercadoPagoStatementAccount">Titular de la cuenta en pesos</label><select class="fsel" id="mercadoPagoStatementAccount" required></select></div>
+          <div class="fgrp"><label class="flbl" for="mercadoPagoStatementFile">Resumen de cuenta en CSV</label><input class="finput" id="mercadoPagoStatementFile" type="file" accept=".csv,text/csv" required></div>
+          <button class="btn-ghost" type="submit" id="mercadoPagoStatementSubmit">Agregar detalle a la bandeja</button>
+          <p class="inline-status" id="mercadoPagoStatementStatus" role="status" hidden></p>
+        </form>
+      </details>
+      <div class="fgrp">
+        <label class="flbl" for="mercadoPagoInboxAccount">Ver cuenta</label>
+        <select class="fsel" id="mercadoPagoInboxAccount" onchange="loadMercadoPagoInbox()"></select>
+      </div>
+      <p class="hint" id="mercadoPagoInboxStatus" role="status"></p>
+      <div id="mercadoPagoInboxRows"></div>
+      <div class="toolbar mp-review-toolbar" id="mercadoPagoInboxPages" hidden>
+        <button class="mini-btn" type="button" id="mercadoPagoInboxPrev">Anterior</button>
+        <span id="mercadoPagoInboxPage" aria-live="polite"></span>
+        <button class="mini-btn" type="button" id="mercadoPagoInboxNext">Siguiente</button>
+      </div>
+    </div>
+  </dialog>
   <script src="/finanzas.js?v=3" defer></script>
-  <script src="/mercado-pago.js?v=1" defer></script>
+  <script src="/mercado-pago.js?v=2" defer></script>
   <script src="/tarjetas.js?v=4" defer></script>
 </body>
 </html>

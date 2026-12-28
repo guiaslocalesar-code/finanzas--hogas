@@ -2,6 +2,7 @@
 
 let mercadoPagoAccounts = [];
 let mercadoPagoImport = null;
+let mercadoPagoInboxRequest = 0;
 const mercadoPagoPageSize = 30;
 const mercadoPagoBatchSize = 100;
 
@@ -70,6 +71,92 @@ async function openMercadoPagoImport(account) {
     byId("mercadoPagoRemoteGroup").hidden = false;
   } catch (error) {
     if (mercadoPagoImport === state) textAt("mercadoPagoConnection", error.message);
+  }
+}
+
+function openMercadoPagoInbox() {
+  const options = (placeholder) => [new Option(placeholder, ""), ...mercadoPagoAccounts.map(({ id, holder }) => new Option(holder, id))];
+  byId("mercadoPagoInboxAccount").replaceChildren(...options("Ambas cuentas"));
+  byId("mercadoPagoStatementAccount").replaceChildren(...options("Elegí una cuenta"));
+  byId("mercadoPagoStatementHelp").open = false;
+  setVal("mercadoPagoStatementFile", "");
+  byId("mercadoPagoStatementStatus").hidden = true;
+  byId("mercadoPagoDrawer").close();
+  byId("mercadoPagoInboxDrawer").showModal();
+  loadMercadoPagoInbox();
+}
+
+async function loadMercadoPagoInbox(page = 1) {
+  const request = ++mercadoPagoInboxRequest;
+  const account = byId("mercadoPagoInboxAccount").value;
+  const query = new URLSearchParams({ page: String(page) });
+  if (account) query.set("accountId", account);
+  const rows = byId("mercadoPagoInboxRows");
+  const pagination = byId("mercadoPagoInboxPages");
+  rows.replaceChildren();
+  pagination.hidden = true;
+  textAt("mercadoPagoInboxStatus", "Cargando pendientes…");
+  try {
+    const result = await requestJson(`/api/mercado-pago/inbox?${query}`);
+    if (request !== mercadoPagoInboxRequest || !byId("mercadoPagoInboxDrawer").open) return;
+    textAt("mercadoPagoInboxStatus", result.total ? `${result.total} pendientes para revisar con Cabeza.` : "No hay movimientos pendientes para esta selección.");
+    rows.innerHTML = result.items.map((row) => {
+      const detail = row.comprobante?.concepto || row.detalleResumen || row.detalleReporte ||
+        [row.titularDestinoEnmascarado, row.bancoDestino, row.motivoRetiro].filter(Boolean).join(" · ");
+      return `<article class="mp-import-row"><div class="settings-line"><div><strong>${esc(detail && !row.detalleResumen ? row.comprobante?.destinatario || detail : row.titulo)}</strong>
+        <p class="hint">${esc([row.titular, displayDate(row.fecha), row.tipo === "transferencia" ? "Transferencia" : "Pago", `N.º ${row.operacionId}`].filter(Boolean).join(" · "))}</p></div>
+        <strong class="money-out">−${esc(displayMoney(row.monto))}</strong></div>
+        ${detail ? "" : '<p class="hint">Pendiente de identificar el destinatario o comercio.</p>'}</article>`;
+    }).join("");
+    const pages = Math.ceil(result.total / result.pageSize);
+    pagination.hidden = pages <= 1;
+    textAt("mercadoPagoInboxPage", `Página ${page} de ${pages}`);
+    const previous = byId("mercadoPagoInboxPrev");
+    const next = byId("mercadoPagoInboxNext");
+    previous.disabled = page <= 1;
+    previous.onclick = () => loadMercadoPagoInbox(page - 1);
+    next.disabled = page >= pages;
+    next.onclick = () => loadMercadoPagoInbox(page + 1);
+  } catch (error) {
+    if (request === mercadoPagoInboxRequest) textAt("mercadoPagoInboxStatus", error.message);
+  }
+}
+
+async function uploadMercadoPagoAccountStatement(event) {
+  event.preventDefault();
+  const accountId = byId("mercadoPagoStatementAccount").value;
+  const file = byId("mercadoPagoStatementFile").files[0];
+  const button = byId("mercadoPagoStatementSubmit");
+  const status = byId("mercadoPagoStatementStatus");
+  if (!accountId || !file || button.disabled) return;
+  status.hidden = false;
+  if (file.size > 2 * 1024 * 1024) {
+    status.className = "inline-status error";
+    status.textContent = "El resumen supera 2 MB. Exportá un período más corto.";
+    return;
+  }
+  button.disabled = true;
+  status.className = "inline-status";
+  status.textContent = "Vinculando el resumen con la bandeja…";
+  try {
+    const result = await requestJson("/api/mercado-pago/import/account-statement", {
+      method: "POST", body: JSON.stringify({ accountId, csv: await file.text() })
+    });
+    status.className = "inline-status ok";
+    status.textContent = [
+      `${result.nuevas} pendientes nuevas`, `${result.actualizadas} con detalle agregado`,
+      ...(result.yaConDetalle ? [`${result.yaConDetalle} ya tenían detalle`] : []),
+      ...(result.guardados ? [`${result.guardados} ya registradas`] : []),
+      ...(result.otrosEgresos ? [`${result.otrosEgresos} egresos de otro tipo`] : []),
+      ...(result.totalConflictos ? [`${result.totalConflictos} operaciones con coincidencias para revisar`] : [])
+    ].join(" · ");
+    setVal("mercadoPagoStatementFile", "");
+    await loadMercadoPagoInbox();
+  } catch (error) {
+    status.className = "inline-status error";
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -182,7 +269,7 @@ function renderMercadoPagoReview() {
     return `<article class="mp-import-row" data-mp-id="${esc(row.id)}">
       <label class="mp-import-checkbox">
         <input type="checkbox" aria-label="${esc(title)}" ${row.imported || state.busy ? "disabled" : ""} ${selected ? "checked" : ""}>
-        <span><strong>${esc(description)}</strong><small>${esc([displayDate(row.date), row.channel, `N.º ${row.sourceId}`].filter(Boolean).join(" · "))}</small></span>
+        <span><strong>${esc(description)}</strong><small>${esc([displayDate(row.date), row.channel, row.reference, `N.º ${row.sourceId}`].filter(Boolean).join(" · "))}</small></span>
         <strong class="${row.type === "income" ? "money-in" : "money-out"}">${row.type === "expense" ? "−" : "+"}${esc(displayMoney(row.amount))}</strong>
       </label>
       ${notes ? `<p class="hint mp-import-note">${esc(notes)}</p>` : ""}
