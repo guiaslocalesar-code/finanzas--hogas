@@ -196,9 +196,9 @@ export type MercadoPagoTransfer = {
 async function mercadoPagoSheetSnapshot(env: Env, sheetName: string) {
   try {
     const range = encodeURIComponent(sheetName + "!A:Z");
-    const response = await sheetsRequest(env, "/values/" + range, "sheet-read");
-    const { values = [] } = await response.json() as GoogleValuesResponse;
-    const [headers = [], ...rows] = values;
+    const response = await sheetsRequest(env, "/values/" + range + "?valueRenderOption=UNFORMATTED_VALUE", "sheet-read");
+    const { values = [] } = await response.json() as { values?: unknown[][] };
+    const [headers = [], ...rows] = values.map((row) => row.map(stringifyCellValue));
     return { headers, rows };
   } catch (error) {
     if (!isMissingSheetRange(error)) throw error;
