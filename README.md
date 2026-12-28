@@ -31,13 +31,20 @@ En **Más → Objetivos**, cada cuenta puede crear metas de ahorro en ARS o USD,
 
 ## Tareas personales
 
-En **Tareas** (o **Más → Tareas** en el celular), cada usuario tiene su lista de pendientes y completadas. El panel lateral permite crear y editar el título, la fecha límite y las notas. El check completa la tarea y puede desmarcarse en Completadas. Los datos se guardan en `TareasPersonales` del mismo Google Sheet, con un identificador de usuario por fila.
+En **Tareas** (celular: **Más → Tareas**) podés elegir un día del calendario, agregar tareas, editarlas desde la derecha y marcarlas o reabrirlas. Cada sesión ve únicamente su lista. El módulo agrega al final de la hoja TareasPersonales las columnas dueTime, reminderMinutes, notifiedAt y deletedAt. Las filas anteriores conservan sus datos y quedan sin horario ni aviso. Cada hora se expresa en hora argentina (UTC−03:00).
 
-- `GET /api/tasks` lista las tareas de la sesión, ordenadas por fecha límite o fecha de finalización.
-- `POST /api/tasks` acepta `id` UUID, `title`, `notes` y `dueDate`. Las notas y la fecha ISO son opcionales. Reutilizá el UUID si reintentás el alta.
-- `PATCH /api/tasks/:id` acepta cambios en `title`, `notes`, `dueDate` o `completed`. Una cadena vacía quita la fecha o las notas.
+- GET /api/tasks lista las tareas de la sesión.
+- POST /api/tasks acepta id UUID, title, notes, dueDate (AAAA-MM-DD), dueTime (HH:mm) y reminderMinutes (cadena vacía, "0", "5", "10", "15", "30", "60" o "1440"). Solo el identificador y el título son obligatorios. Reutilizá el UUID para reintentos.
+- PATCH /api/tasks/:id admite esos campos salvo id, y completed booleano. Quitar la fecha limpia la hora y el aviso. Quitar la hora desactiva el aviso.
+- DELETE /api/tasks/:id quita la tarea y el aviso, borra su contenido y conserva el ID con fecha de baja para evitar recreaciones por reintentos.
 
-El complemento **Finanzas Hogar** en `/mcp/cabeza` ofrece `listar_tareas`, `crear_tarea` y `actualizar_tarea` para la cuenta de Finanzas Hogar que autorizó el acceso por OAuth. Las herramientas requieren esa identidad de usuario. Marcá una tarea como completada solamente por indicación del usuario. Los checks registran el estado de la tarea y no cambian el estado de los pagos.
+### Seguimiento con Cabeza
+
+En /mcp/cabeza, OAuth identifica al administrador. Para el acceso privado por Bearer en /mcp se requiere configurar DOT_TASK_USER_ID con el ID de un superadmin activo. Sin esa vinculación, el token compartido queda fuera de las tareas personales.
+
+- listar_tareas, crear_tarea y actualizar_tarea admiten seguimiento por estado, fechaLimite, hora y minutosAntes (número, 0 para la hora exacta, -1 desactiva al editar). Para eliminar usá eliminar_tarea con tareaId solo si el usuario lo solicitó. El check no registra pagos.
+- El cliente debe programar consultas periódicas a consultar_recordatorios. Con incluirFuturos=true se incluyen avisos futuros. El cliente debe revisar listoParaAvisar y, tras notificar, llamar a confirmar_recordatorio con tareaId y avisoUTC. El servidor excluye avisos ya confirmados y tareas completadas o borradas. Reprogramar cambia el aviso y rechaza confirmaciones del horario anterior. La entrega depende de la conexión y de la frecuencia de revisión del cliente. Si se interrumpe entre entrega y confirmación, puede repetirse un aviso. Para deduplicar en el cliente usá tareaId y avisoUTC.
+- En Tareas → Recordatorios hay una instrucción copiable para solicitar la revisión. Activá y verificá la programación en Cabeza para recibir notificaciones con la aplicación cerrada.
 
 ## Conectar un agente privado por MCP
 

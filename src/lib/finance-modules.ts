@@ -1,3 +1,4 @@
+import { reminderAt, validateSchedule } from "./task-schedule";
 import { getGoogleAccessToken } from "./google-auth";
 import { parseNaranjaWithGemini } from "./gemini";
 import { detectIssuerFromText, extractPdfText, parseDetectedStatement } from "./pdf-statements";
@@ -1682,18 +1683,20 @@ async function readTaskSheet(env: Env): Promise<SheetSnapshot> {
   return readModuleSheet(env, PERSONAL_TASK_SHEET_NAME, PERSONAL_TASK_HEADERS);
 }
 
-function personalTaskRows(snapshot: SheetSnapshot, ownerId: string) {
+function personalTaskRows(snapshot: SheetSnapshot, ownerId: string, includeDeleted = false) {
   const ownerColumn = snapshot.headers.indexOf("ownerId");
   const idColumn = snapshot.headers.indexOf("id");
   return snapshot.rows.flatMap((row, index) => {
     if (row[ownerColumn] !== ownerId || !row[idColumn]) return [];
     const values = rowToObject(snapshot.headers, row);
+    if (values.deletedAt && !includeDeleted) return [];
     const task: PersonalTaskRecord = {
+      dueTime: stringValue(values.dueTime), reminderMinutes: stringValue(values.reminderMinutes), notifiedAt: stringValue(values.notifiedAt),
       id: stringValue(values.id), title: stringValue(values.title), notes: stringValue(values.notes),
       dueDate: stringValue(values.dueDate), completedAt: stringValue(values.completedAt),
       createdAt: stringValue(values.createdAt), updatedAt: stringValue(values.updatedAt)
     };
-    return [{ index, task }];
+    return [{ index, task, deleted: Boolean(values.deletedAt) }];
   });
 }
 
@@ -1707,11 +1710,13 @@ export async function listPersonalTasks(env: Env, ownerId: string): Promise<Pers
 
 export async function createPersonalTask(env: Env, ownerId: string, id: string, input: PersonalTaskInput) {
   const snapshot = await readTaskSheet(env);
-  const existing = personalTaskRows(snapshot, ownerId).find(({ task }) => task.id === id);
+  validateSchedule(input);
+  const existing = personalTaskRows(snapshot, ownerId, true).find(({ task }) => task.id === id);
+  if (existing?.deleted) throw new AppError("validate", "La tarea ya fue eliminada.", undefined, 409);
   if (existing) return { task: existing.task, created: false };
 
   const now = new Date().toISOString();
-  let task: PersonalTaskRecord = { ...input, id, createdAt: now, updatedAt: now, completedAt: "" };
+  let task: PersonalTaskRecord = { ...input, id, createdAt: now, updatedAt: now, completedAt: "", notifiedAt: "" };
   const sheetId = await getSheetIdByName(env, PERSONAL_TASK_SHEET_NAME);
   const key = await cardWriteKey(`personal-task:${ownerId}:${id}`);
   const marker = { metadataId: key.metadataId, metadataKey: "fh_personal_task", metadataValue: key.id, visibility: "PROJECT" };
@@ -1747,11 +1752,22 @@ export async function updatePersonalTask(env: Env, ownerId: string, id: string, 
   const match = personalTaskRows(snapshot, ownerId).find(({ task }) => task.id === id);
   if (!match) return null;
 
-  const { completed, ...fields } = patch;
+  const { completed, deleted, acknowledge, ...fields } = patch;
   const now = new Date().toISOString();
   const completedAt = completed === undefined ? match.task.completedAt : completed ? match.task.completedAt || now : "";
-  const changes = { ...fields, completedAt };
-  if (Object.entries(changes).every(([field, value]) => match.task[field as keyof typeof changes] === value)) return match.task;
+  const merged = { ...match.task, ...fields };
+  if (fields.dueDate === "" && fields.dueTime === undefined) merged.dueTime = "";
+  if (!merged.dueTime && fields.reminderMinutes === undefined) merged.reminderMinutes = "";
+  validateSchedule(merged);
+  const scheduled = reminderAt(merged);
+  if (acknowledge && (completedAt || !scheduled || scheduled !== acknowledge || scheduled > now)) {
+    throw new AppError("validate", "Ese aviso cambió o todavía no corresponde. Consultá los recordatorios.", undefined, 409);
+  }
+  const rescheduled = scheduled !== reminderAt(match.task) || Boolean(match.task.completedAt && !completedAt);
+  const notifiedAt = rescheduled ? "" : acknowledge ? match.task.notifiedAt || now : match.task.notifiedAt;
+  const changes = deleted ? { title: "", notes: "", dueDate: "", dueTime: "", reminderMinutes: "", notifiedAt: "", deletedAt: now } :
+    { ...fields, dueTime: merged.dueTime, reminderMinutes: merged.reminderMinutes, completedAt, notifiedAt };
+  if (!deleted && Object.entries(changes).every(([field, value]) => match.task[field as keyof PersonalTaskRecord] === value)) return match.task;
 
   const updated = { ...match.task, ...changes, updatedAt: now };
   const data = Object.entries({ ...changes, updatedAt: now }).map(([header, value]) => ({
@@ -1761,7 +1777,7 @@ export async function updatePersonalTask(env: Env, ownerId: string, id: string, 
   await sheetsRequest(env, "/values:batchUpdate", "sheet-write", {
     method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data })
   });
-  return updated;
+  return deleted ? null : updated;
 }
 
 export async function listAppUsers(env: Env): Promise<AppUserRecord[]> {

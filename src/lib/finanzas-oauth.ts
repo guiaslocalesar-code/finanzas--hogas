@@ -95,7 +95,7 @@ export async function authorizeCabeza(request: Request, env: Env, user: SessionU
       const details = await oauth.describeConsent(authRequest);
       const consent = await oauth.beginConsent(authRequest);
       return page(html`<h1>Autorizá la conexión con Cabeza</h1>
-        <p><strong>${details.clientName}</strong> podrá consultar y guardar movimientos, clasificaciones, tarjetas, presupuestos y tus tareas personales en Finanzas Hogar.</p>
+        <p><strong>${details.clientName}</strong> podrá consultar y guardar movimientos, clasificaciones, tarjetas, presupuestos y tus tareas personales (incluye eliminar tareas y consultar avisos) en Finanzas Hogar.</p>
         <p>La autorización se enviará a <strong>${details.redirectHost}</strong>.</p>
         <form method="post" action="/oauth/authorize">
           <input type="hidden" name="handle" value="${consent.handle}">

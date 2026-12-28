@@ -64,7 +64,7 @@
     #goalFields{border:0;min-width:0}
     @media(max-width:480px){.bottom-nav{border-radius:18px 18px 0 0}.tx-filters{width:100%}.tx-filters .fsel{min-height:40px}}
   </style>
-  <link rel="stylesheet" href="/finanzas.css?v=3">
+  <link rel="stylesheet" href="/finanzas.css?v=4">
   <link rel="stylesheet" href="/tarjetas.css?v=4">
 </head>
 <body>
@@ -308,22 +308,78 @@
 
     <svg class="icon-library" aria-hidden="true"><symbol id="fh-checklist" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></symbol></svg>
     <section class="panel" id="tasksPanel" aria-labelledby="pageTitle">
-      <section class="sheet-card task-board" aria-label="Lista de tareas">
-        <div class="task-toolbar">
-          <div class="goals-filters" role="group" aria-label="Estado de las tareas">
-            <button class="mini-btn" id="taskPendingFilter" type="button" aria-pressed="true">Pendientes</button>
-            <button class="mini-btn" id="taskDoneFilter" type="button" aria-pressed="false">Completadas</button>
-          </div>
-          <button class="mini-btn task-refresh" id="taskRefresh" type="button" title="Actualizar lista" aria-label="Actualizar lista"><svg class="ui-icon" aria-hidden="true"><use href="#fh-refresh"></use></svg></button>
+      <div class="task-layout">
+        <div class="task-main">
+          <section class="task-hero">
+            <div>
+              <p id="taskToday"></p>
+              <h2 id="taskHeadline">Mi agenda</h2>
+              <div class="task-stats" id="taskStats"></div>
+            </div>
+            <svg viewBox="0 0 220 144" aria-hidden="true" class="task-art">
+              <circle cx="122" cy="76" r="65" fill="#9af8d6" opacity=".14"/>
+              <g transform="rotate(-10 109 72)">
+                <rect x="66" y="19" width="88" height="112" rx="10" fill="#052f36" opacity=".32"/>
+                <rect x="63" y="14" width="88" height="112" rx="10" fill="#70d9c2"/>
+                <rect x="69" y="20" width="76" height="100" rx="6" fill="#f3fffc"/>
+                <rect x="88" y="10" width="38" height="18" rx="5" fill="#083f46"/>
+                <g stroke="#1f9486" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m80 47 4 4 8-9m-12 30 4 4 8-9"/><rect x="80" y="90" width="11" height="11" rx="3"/>
+                  <path stroke="#a2ccc6" d="M101 47h31m-31 24h24m-24 24h26"/>
+                </g>
+              </g>
+              <circle cx="157" cy="99" r="31" fill="#042f37" opacity=".28"/>
+              <circle cx="155" cy="95" r="29" fill="#ffca76"/>
+              <circle cx="155" cy="95" r="24" fill="#fff9ee"/>
+              <path d="M155 79v16l11 6" stroke="#06494c" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+              <path d="M42 62h16m-8-8v16m125-39h12m-6-6v12" stroke="#adf6e7" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </section>
+          <section class="sheet-card task-board" aria-label="Lista de tareas">
+            <div class="task-toolbar">
+              <div role="group" aria-label="Estado de las tareas">
+                <button id="taskPendingFilter" type="button" aria-pressed="true">Pendientes</button>
+                <button id="taskDoneFilter" type="button" aria-pressed="false">Completadas</button>
+              </div>
+              <button class="btn-icon" id="taskRefresh" type="button" title="Actualizar lista" aria-label="Actualizar lista"><svg class="ui-icon" aria-hidden="true"><use href="#fh-refresh"></use></svg></button>
+            </div>
+            <div class="task-daybar" id="taskDaybar" hidden>
+              <strong id="taskDayLabel"></strong><button type="button" id="taskClear">Ver todas</button>
+            </div>
+            <ul class="task-list" id="taskRows"></ul>
+            <div class="task-empty" id="taskEmpty" hidden>
+              <span class="goal-symbol"><svg class="ui-icon" aria-hidden="true"><use href="#fh-checklist"></use></svg></span>
+              <strong id="taskEmptyTitle"></strong>
+              <p id="taskEmptyText"></p>
+              <button class="mini-btn" type="button" id="taskFirst">Agregar tarea</button>
+            </div>
+            <p class="task-sr" id="taskAnnouncement" role="status"></p>
+          </section>
         </div>
-        <ul class="task-list" id="taskRows"></ul>
-        <div class="task-empty" id="taskEmpty" hidden>
-          <span class="goal-symbol"><svg class="ui-icon" aria-hidden="true"><use href="#fh-checklist"></use></svg></span>
-          <strong id="taskEmptyTitle"></strong>
-          <p id="taskEmptyText"></p>
-        </div>
-        <p class="task-sr" id="taskAnnouncement" role="status"></p>
-      </section>
+        <aside class="task-side">
+          <section class="sheet-card task-calendar" aria-label="Calendario de tareas">
+            <div class="task-toolbar">
+              <h2 id="taskMonth"></h2>
+              <div>
+                <button type="button" id="taskPrev" class="btn-icon" aria-label="Mes anterior"><svg class="ui-icon" aria-hidden="true"><use href="#fh-left"></use></svg></button>
+                <button type="button" class="mini-btn" id="taskTodayButton">Hoy</button>
+                <button type="button" id="taskNext" class="btn-icon" aria-label="Mes siguiente"><svg class="ui-icon" aria-hidden="true"><use href="#fh-right"></use></svg></button>
+              </div>
+            </div>
+            <div id="taskDays"></div>
+          </section>
+          <section class="sheet-card task-alerts">
+            <h2><svg class="ui-icon" aria-hidden="true"><use href="#fh-bell"></use></svg> Recordatorios</h2>
+            <div id="taskAlerts"></div>
+            <details class="task-connect">
+              <summary>Cómo recibir avisos con Cabeza</summary>
+              <p>Conectá Finanzas Hogar en el chat de Cabeza. Después, copiale este pedido y comprobá que confirme la programación.</p>
+              <p id="taskPrompt">Programá una revisión de Finanzas Hogar cada 5 minutos. Consultá consultar_recordatorios. Si hay avisos listos, notificame una sola vez por cada uno y usá confirmar_recordatorio después de enviarlo. Si no hay avisos, guardá silencio. Si no podés programarlo, decímelo.</p>
+              <button type="button" id="taskCopy">Copiar pedido</button>
+            </details>
+          </section>
+        </aside>
+      </div>
     </section>
     <dialog class="finance-drawer" id="taskDrawer" aria-labelledby="taskDrawerTitle">
       <form class="goal-drawer-form" id="taskForm">
@@ -333,11 +389,24 @@
         </header>
         <fieldset id="taskFields">
           <div class="fgrp"><label class="flbl" for="taskTitle">Título</label><input class="finput" id="taskTitle" maxlength="120" required placeholder="Ej. Revisar el resumen de Visa" autofocus></div>
-          <div class="fgrp"><label class="flbl" for="taskDueDate">Fecha límite <span class="flbl-opt">opcional</span></label><input class="finput" id="taskDueDate" type="date"></div>
-          <div class="fgrp"><label class="flbl" for="taskNotes">Notas <span class="flbl-opt">opcional</span></label><textarea class="finput movement-description" id="taskNotes" maxlength="1000" rows="4"></textarea></div>
+          <div class="goal-drawer-row">
+            <div class="fgrp"><label class="flbl" for="taskDueDate">Fecha límite</label><input class="finput" id="taskDueDate" type="date"></div>
+            <div class="fgrp"><label class="flbl" for="taskTime">Hora argentina</label><input class="finput" id="taskTime" type="time"></div>
+          </div>
+          <div class="fgrp"><label class="flbl" for="taskReminder">Aviso para Cabeza</label>
+            <select class="fsel" id="taskReminder" aria-describedby="taskReminderHint">
+              <option value="">Sin aviso</option><option value="0">A la hora indicada</option>
+              <option value="5">5 minutos antes</option><option value="10">10 minutos antes</option>
+              <option value="15">15 minutos antes</option><option value="30">30 minutos antes</option>
+              <option value="60">1 hora antes</option><option value="1440">1 día antes</option>
+            </select>
+            <p class="goal-drawer-status" id="taskReminderHint">Elegí fecha y hora para habilitar el aviso.</p>
+          </div>
+          <div class="fgrp"><label class="flbl" for="taskNotes">Notas <span class="flbl-opt">opcional</span></label><textarea class="finput movement-description" id="taskNotes" maxlength="1000" rows="4" placeholder="Detalles o próximos pasos"></textarea></div>
           <p class="goal-drawer-status" id="taskFormStatus" role="status"></p>
         </fieldset>
         <footer class="goal-drawer-footer">
+          <button class="mini-btn" type="button" id="taskDelete" hidden>Eliminar</button>
           <button class="mini-btn" type="button" id="taskCancel">Cancelar</button>
           <button class="mini-btn primary" type="submit" id="taskSave">Guardar tarea</button>
         </footer>
@@ -601,7 +670,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       status.hidden=true;
       if(!userId||!tasks)return Promise.resolve();
       var key=userId+":"+panel+":"+month,entry=panelLoads.get(key);
-      if(entry&&!entry.promise&&!force&&Date.now()-entry.loadedAt<15000)return Promise.resolve();
+      if(panel!=="tasksPanel"&&entry&&!entry.promise&&!force&&Date.now()-entry.loadedAt<15000)return Promise.resolve();
       status.textContent="Cargando…";status.hidden=false;
       if(!entry||!entry.promise){
         entry={promise:null,loadedAt:0};
@@ -1148,7 +1217,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     </div>
   </dialog>
   <script src="/finanzas.js?v=4" defer></script>
-  <script src="/tareas.js?v=1" defer></script>
+  <script src="/tareas.js?v=2" defer></script>
   <script src="/mercado-pago.js?v=2" defer></script>
   <script src="/tarjetas.js?v=4" defer></script>
 </body>

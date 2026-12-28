@@ -156,7 +156,9 @@ app.use("/mcp", async (c, next) => {
 
 app.post("/mcp", async (c) => {
   const { handleAgentRequest } = await import("./lib/agent");
-  return handleAgentRequest(c.req.raw, c.env);
+  const owner = c.env.DOT_TASK_USER_ID?.trim();
+  const member = owner ? await getAppUserById(c.env, owner) : null;
+  return handleAgentRequest(c.req.raw, c.env, member?.active && member.role === "superadmin" ? member.userId : undefined);
 });
 
 app.on(["GET", "DELETE"], "/mcp", (c) => {
@@ -1066,6 +1068,13 @@ app.patch("/api/tasks/:id", bodyLimit({ maxSize: 8192 }), async (c) => {
   if (!id.success || !parsed.success) return c.json({ error: "Revisá los datos de la tarea." }, 400);
   const task = await patchTask(c.env, c.get("sessionUser").userId, id.data, parsed.data);
   return task ? c.json(task) : c.json({ error: "No encontré esa tarea." }, 404);
+});
+
+app.delete("/api/tasks/:id", async (c) => {
+  const id = taskId.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "Identificador inválido." }, 400);
+  await patchTask(c.env, c.get("sessionUser").userId, id.data, { deleted: true });
+  return c.json({ ok: true });
 });
 
 app.get("/api/users", async (c) => {

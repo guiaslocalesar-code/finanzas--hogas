@@ -124,7 +124,8 @@ export const PERSONAL_GOAL_HEADERS = [
 
 export const PERSONAL_TASK_SHEET_NAME = "TareasPersonales";
 export const PERSONAL_TASK_HEADERS = [
-  "id", "ownerId", "title", "notes", "dueDate", "completedAt", "createdAt", "updatedAt"
+  "id", "ownerId", "title", "notes", "dueDate", "completedAt", "createdAt", "updatedAt",
+  "dueTime", "reminderMinutes", "notifiedAt", "deletedAt"
 ] as const;
 
 export const APP_USER_SHEET_NAME = "Usuarios";
@@ -196,6 +197,7 @@ export interface Env {
   GEMINI_API_KEY?: string;
   SESSION_SECRET?: string;
   DOT_API_TOKEN?: string;
+  DOT_TASK_USER_ID?: string;
   OAUTH_KV?: KVNamespace;
   MERCADO_PAGO_WRITES: DurableObjectNamespace<import("./mercado-pago-writes").MercadoPagoWriteCoordinator>;
   MERCADO_PAGO_LEANDRO_TOKEN?: string;
@@ -422,19 +424,22 @@ export interface PersonalGoalRecord extends PersonalGoalInput {
 export type PersonalGoalUpdate = Partial<Omit<PersonalGoalInput, "currency">>;
 
 export interface PersonalTaskInput {
+  dueTime: string;
+  reminderMinutes: string;
   title: string;
   notes: string;
   dueDate: string;
 }
 
 export interface PersonalTaskRecord extends PersonalTaskInput {
+  notifiedAt: string;
   id: string;
   completedAt: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export type PersonalTaskUpdate = Partial<PersonalTaskInput & { completed: boolean }>;
+export type PersonalTaskUpdate = Partial<PersonalTaskInput & { completed: boolean; deleted: true; acknowledge: string }>;
 
 export interface BusinessReimbursementRecord extends Record<string, string | number | boolean> {
   reimbursementId: string;
