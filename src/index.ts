@@ -8,12 +8,14 @@ import { createSessionToken, SESSION_COOKIE_NAME, sessionMaxAgeSeconds, verifySe
 import { runParserSmokeTests } from "./lib/pdf-statements";
 import { paymentAccounts, validatePaymentAccount } from "./lib/payment-accounts";
 import {
-  commitMercadoPagoImport, listMercadoPagoReports, maxMercadoPagoRequestBytes, mercadoPagoAccountInput,
+  listMercadoPagoReports, maxMercadoPagoRequestBytes, mercadoPagoAccountInput,
   mercadoPagoCommitInput, mercadoPagoCsvInput, mercadoPagoPreviewInput, previewMercadoPagoImport
 } from "./lib/mercado-pago";
 import {
-  importMercadoPagoAccountStatement, listMercadoPagoInbox, mercadoPagoPreviewWithInbox, presentMercadoPagoInbox, syncMercadoPagoInbox
+  listMercadoPagoInbox, mercadoPagoPreviewWithInbox, presentMercadoPagoInbox
 } from "./lib/mercado-pago-inbox";
+import { mercadoPagoWriter, mercadoPagoWriteResult } from "./lib/mercado-pago-writes";
+export { MercadoPagoWriteCoordinator } from "./lib/mercado-pago-writes";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
@@ -1144,7 +1146,7 @@ app.use("/api/mercado-pago/import/*", bodyLimit({
 app.post("/api/mercado-pago/import/account-statement", async (c) => {
   const input = z.object({ accountId: mercadoPagoAccountInput, csv: mercadoPagoCsvInput }).safeParse(await safeJson(c));
   if (!input.success) return c.json({ error: "Elegí el titular y un resumen de cuenta en CSV." }, 400);
-  return c.json(await importMercadoPagoAccountStatement(c.env, input.data.accountId, input.data.csv));
+  return c.json(await mercadoPagoWriteResult(mercadoPagoWriter(c.env).importStatement(input.data.accountId, input.data.csv)));
 });
 
 app.post("/api/mercado-pago/import/preview", async (c) => {
@@ -1157,7 +1159,7 @@ app.post("/api/mercado-pago/import/preview", async (c) => {
 app.post("/api/mercado-pago/import/commit", async (c) => {
   const input = mercadoPagoCommitInput.safeParse(await safeJson(c));
   if (!input.success) return c.json({ error: "Seleccioná de 1 a 100 movimientos válidos para importar." }, 400);
-  return c.json(await commitMercadoPagoImport(c.env, input.data));
+  return c.json(await mercadoPagoWriteResult(mercadoPagoWriter(c.env).commit(input.data)));
 });
 
 app.get("/api/settings", async (c) => {
@@ -1244,7 +1246,7 @@ export { app };
 export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env) {
-    const { cuentas } = await syncMercadoPagoInbox(env, undefined, new Date(controller.scheduledTime));
+    const { cuentas } = await mercadoPagoWriteResult(mercadoPagoWriter(env).sync(undefined, controller.scheduledTime));
     for (const account of cuentas) {
       if (account.error || account.reportesNoLeidos?.length || account.retiros?.error || account.retiros?.reportesNoLeidos) {
         console.warn("[mercado-pago] La sincronización diaria requiere revisión", {

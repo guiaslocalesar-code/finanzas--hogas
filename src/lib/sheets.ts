@@ -253,7 +253,7 @@ export async function writeMercadoPagoDecisions(
     ...(paymentSheet ? mercadoPagoWriteRequests(paymentSheet, newPayments) : []),
     ...(transferSheet ? mercadoPagoWriteRequests(transferSheet, newTransfers) : [])
   ];
-  await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST", body: JSON.stringify({ requests }) });
+  await writeMercadoPagoBatch(env, inbox.sheetId, decisions, requests);
   return { expenses: newPayments.length, transfers: newTransfers.length };
 }
 
@@ -282,18 +282,31 @@ function mercadoPagoWriteRequests<T extends MercadoPagoSheetRecord>(
         ? { numberValue: record.amount } : { stringValue: value }
     }))
   }));
-  const markers = records.map(({ id }) => ({
-    createDeveloperMetadata: {
-      developerMetadata: {
-        metadataId: (parseInt(id.slice(3, 11), 16) & 0x7fffffff) || 1,
-        metadataKey: "finanzas_hogar_mercado_pago",
-        metadataValue: id,
-        location: { spreadsheet: true },
-        visibility: "PROJECT"
-      }
-    }
-  }));
-  return [...markers, { appendCells: { sheetId, fields: "userEnteredValue", rows } }];
+  return [{ appendCells: { sheetId, fields: "userEnteredValue", rows } }];
+}
+
+async function writeMercadoPagoBatch(
+  env: Env, sheetId: number, records: MercadoPagoSheetRecord[], requests: ReturnType<typeof mercadoPagoWriteRequests>
+) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
+    sheetId, records.map(({ id }) => id).sort()
+  ])));
+  const metadataId = (new DataView(digest).getUint32(0) & 0x7fffffff) || 1;
+  const metadataKey = "fh_mercado_pago_batch";
+  const metadataValue = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  // Sheets applies the marker and rows atomically. A replay after a lost response cannot append twice.
+  await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST", body: JSON.stringify({ requests: [
+    { createDeveloperMetadata: { developerMetadata: { metadataId, metadataKey, metadataValue, location: { sheetId }, visibility: "PROJECT" } } },
+    ...requests
+  ] }) });
+  // The coordinator still holds the write slot. The rows become the durable record once the batch is acknowledged.
+  try {
+    await sheetsRequest(env, ":batchUpdate", "sheet-write", { method: "POST", body: JSON.stringify({ requests: [
+      { deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: { metadataId, metadataKey, metadataValue, visibility: "PROJECT" } } } }
+    ] }) });
+  } catch (error) {
+    console.warn("[mercado-pago] No se pudo liberar la marca temporal del lote", error instanceof AppError ? error.status : undefined);
+  }
 }
 
 async function importMercadoPagoRows<T extends MercadoPagoSheetRecord>(
@@ -308,12 +321,8 @@ async function importMercadoPagoRows<T extends MercadoPagoSheetRecord>(
     if (!pending.length) return { imported: 0, skipped: records.length };
 
     const sheet = await prepare(snapshot, pending[0]);
-    // A concurrent import cannot append a row without creating its unique marker in the same batch.
     try {
-      await sheetsRequest(env, ":batchUpdate", "sheet-write", {
-        method: "POST",
-        body: JSON.stringify({ requests: mercadoPagoWriteRequests(sheet, pending) })
-      });
+      await writeMercadoPagoBatch(env, sheet.sheetId, pending, mercadoPagoWriteRequests(sheet, pending));
       return { imported: pending.length, skipped: records.length - pending.length };
     } catch (error) {
       const saved = existingMercadoPagoIds(await read());

@@ -192,6 +192,7 @@ export interface Env {
   SESSION_SECRET?: string;
   DOT_API_TOKEN?: string;
   OAUTH_KV?: KVNamespace;
+  MERCADO_PAGO_WRITES: DurableObjectNamespace<import("./mercado-pago-writes").MercadoPagoWriteCoordinator>;
   MERCADO_PAGO_LEANDRO_TOKEN?: string;
   MERCADO_PAGO_LEANDRO_USER_ID?: string;
   MERCADO_PAGO_JOHANA_TOKEN?: string;

@@ -13,6 +13,14 @@ crons = ["0 9,10 * * *"]
 binding = "OAUTH_KV"
 id = "9b2c2a35bcde422e87a64c569d2ec371"
 
+[[durable_objects.bindings]]
+name = "MERCADO_PAGO_WRITES"
+class_name = "MercadoPagoWriteCoordinator"
+
+[[migrations]]
+tag = "mercado-pago-writes-v1"
+new_sqlite_classes = ["MercadoPagoWriteCoordinator"]
+
 [assets]
 directory = "./src/static"
 binding = "ASSETS"

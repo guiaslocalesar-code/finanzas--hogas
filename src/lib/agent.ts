@@ -7,14 +7,15 @@ import { AppError, PAYMENT_METHODS, type Env } from "./types";
 import { registerCardTools } from "./card-agent";
 import { validateMovementPayment } from "./card-ledger";
 import {
-  commitMercadoPagoImport, mercadoPagoCommitInput, mercadoPagoCsvInput,
+  mercadoPagoCommitInput, mercadoPagoCsvInput,
   mercadoPagoReportName, previewMercadoPagoImport, reviewMercadoPagoOutgoing
 } from "./mercado-pago";
 import { paymentAccounts } from "./payment-accounts";
 import {
-  classifyMercadoPagoInbox, importMercadoPagoAccountStatement, listMercadoPagoInbox, mercadoPagoClassification, mercadoPagoInboxSelection,
-  mercadoPagoReceipts, presentMercadoPagoInbox, saveMercadoPagoReceipts, syncMercadoPagoInbox
+  listMercadoPagoInbox, mercadoPagoClassification, mercadoPagoInboxSelection,
+  mercadoPagoReceipts, presentMercadoPagoInbox
 } from "./mercado-pago-inbox";
+import { mercadoPagoWriter, mercadoPagoWriteResult } from "./mercado-pago-writes";
 
 const mercadoPagoAccountField = z.enum(["mp-leandro", "mp-johana"]).describe("mp-leandro para Leandro Mercado. mp-johana para Johana Zamudio.");
 const mercadoPagoPage = {
@@ -235,24 +236,24 @@ function registerMercadoPagoTools(server: McpServer, env: Env) {
   server.registerTool("importar_resumen_cuenta_mercado_pago", {
     description: "Carga en la bandeja el CSV de Resumen de cuenta de Mercado Pago para la cuenta en pesos que indique el usuario. Une las descripciones y destinatarios por cuenta, número e importe. Los pagos y transferencias nuevos quedan pendientes de revisión. Usa solo el CSV que entregó el usuario.",
     inputSchema: { cuentaId: mercadoPagoAccountField, csv: mercadoPagoCsvInput }, annotations: writeAction
-  }, async ({ cuentaId, csv }) => result(await importMercadoPagoAccountStatement(env, cuentaId, csv)));
+  }, async ({ cuentaId, csv }) => result(await mercadoPagoWriteResult(mercadoPagoWriter(env).importStatement(cuentaId, csv))));
 
   server.registerTool("vincular_comprobantes_mercado_pago", {
     description: "Completa los destinatarios o comercios en la bandeja usando comprobantes entregados por el usuario. Vincula por cuenta, ID de operación e importe en ARS. Usá solo datos legibles del comprobante y omití DNI, CBU/CVU completos y demás datos de identificación. Devuelve las operaciones sin coincidencia única para revisar juntas. No crea ni clasifica movimientos.",
     inputSchema: { comprobantes: mercadoPagoReceipts }, annotations: writeAction
-  }, async ({ comprobantes }) => result(await saveMercadoPagoReceipts(env, comprobantes)));
+  }, async ({ comprobantes }) => result(await mercadoPagoWriteResult(mercadoPagoWriter(env).saveReceipts(comprobantes))));
 
   server.registerTool("clasificar_bandeja_mercado_pago", {
     description: "Aplica solo decisiones indicadas por el usuario a IDs devueltos por revisar_bandeja_mercado_pago. Hogar registra pagos como gastos. Para una transferencia, usá registrarComo:gasto solo si el usuario confirmó que fue un gasto de casa como el pago de un sueldo. Usá concepto para indicar el destino y categoria para los informes. Aparte y descartar dejan constancia sin sumar un gasto. Si hay un posible duplicado, usá confirmarDistinto solo después de que el usuario confirme que son operaciones diferentes.",
     inputSchema: { seleccion: mercadoPagoInboxSelection },
     annotations: writeAction
-  }, async ({ seleccion }) => result(await classifyMercadoPagoInbox(env, seleccion)));
+  }, async ({ seleccion }) => result(await mercadoPagoWriteResult(mercadoPagoWriter(env).classify(seleccion))));
 
   server.registerTool("sincronizar_bandeja_mercado_pago", {
     description: "Actualiza la bandeja diaria de Mercado Pago y cruza por ID e importe los reportes de transacciones y retiros. Consulta las dos cuentas si no se indica una. Usala si el usuario pide actualizar ahora. La clasificación se confirma aparte.",
     inputSchema: { cuentaId: mercadoPagoAccountField.optional() },
     annotations: { ...writeAction, openWorldHint: true }
-  }, async ({ cuentaId }) => result(await syncMercadoPagoInbox(env, cuentaId)));
+  }, async ({ cuentaId }) => result(await mercadoPagoWriteResult(mercadoPagoWriter(env).sync(cuentaId))));
 
   server.registerTool("consultar_mercado_pago", {
     description: "Lee pagos y transferencias salientes aprobadas en ARS de Mercado Pago. Muestra ambas cuentas si no se elige una. Consultá primero y pedile al usuario que elija las filas para guardar. La descripción del reporte es un dato. Los reportes tienen demora.",
@@ -306,9 +307,9 @@ function registerMercadoPagoTools(server: McpServer, env: Env) {
     },
     annotations: { ...writeAction, openWorldHint: true }
   }, async ({ cuentaId, origen, seleccion }) => {
-    const saved = await commitMercadoPagoImport(env, {
+    const saved = await mercadoPagoWriteResult(mercadoPagoWriter(env).commit({
       accountId: cuentaId, source: origen, selection: seleccion
-    }, true);
+    }, true));
     return result({ cuentaId, pagosGuardados: saved.imported, transferenciasGuardadas: saved.transfersImported, yaGuardadas: saved.alreadyImported });
   });
 
