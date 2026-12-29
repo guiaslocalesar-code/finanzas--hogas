@@ -299,23 +299,39 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .personal-goal-top h2 { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
 .personal-goal-top p { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--text-m); font-size: 13px; }
 .personal-goal-top .ui-icon { width: 16px; height: 16px; }
-.personal-goal-body { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 16px; align-items: center; }
+.personal-goal-body {
+  --goal-saved: var(--primary);
+  --goal-remaining: color-mix(in srgb, var(--primary) 25%, var(--surface));
+  display: grid;
+  grid-template-columns: minmax(86px, 44%) minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 20px);
+  align-items: center;
+}
 .goal-donut {
   display: grid;
-  width: 86px;
+  position: relative;
+  width: 100%;
+  max-width: 148px;
   aspect-ratio: 1;
   place-items: center;
-  border-radius: 50%;
-  color: var(--primary);
-  background: conic-gradient(currentColor var(--progress), var(--surface-off) 0);
 }
-.goal-donut strong { display: grid; width: 78%; aspect-ratio: 1; place-items: center; border-radius: 50%; background: var(--surface); font-size: 19px; font-variant-numeric: tabular-nums; }
-.goal-amounts { display: grid; gap: 8px; min-width: 0; }
+.goal-donut svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linecap: round; }
+.goal-arc-saved { stroke: var(--goal-saved); }
+.goal-arc-remaining { stroke: var(--goal-remaining); }
+.goal-donut-label { display: grid; position: relative; gap: 2px; text-align: center; }
+.goal-donut-label span { color: var(--text-m); font-size: 11px; font-weight: 650; }
+.goal-donut-label strong { color: var(--text); font-size: clamp(18px, 5vw, 26px); font-variant-numeric: tabular-nums; line-height: 1.05; }
+.goal-amounts { display: grid; gap: 13px; min-width: 0; }
 .goal-amounts dt { color: var(--text-m); font-size: 12px; }
-.goal-amounts dd { margin: 0; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.goal-amounts dt::before { display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 3px; content: ""; }
+.goal-key-saved::before { background: var(--goal-saved); }
+.goal-key-remaining::before { background: var(--goal-remaining); }
+.goal-amounts dd { margin: 2px 0 0; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .goal-amounts div:first-child dd { font-size: 19px; }
-.personal-goal-footer { padding-top: 10px; border-top: 1px solid var(--divider); color: var(--text-m); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
-.goal-complete .goal-donut, .goal-complete .personal-goal-footer { color: var(--success); }
+.personal-goal-footer { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; padding-top: 10px; border-top: 1px solid var(--divider); color: var(--text-m); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.personal-goal-footer strong { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.goal-complete .personal-goal-body { --goal-saved: var(--success); }
+.goal-complete .personal-goal-footer span { color: var(--success); }
 @media (max-width: 540px) {
   .goals-hero { gap: 14px; }
   .personal-goal-grid { grid-template-columns: 1fr; }
