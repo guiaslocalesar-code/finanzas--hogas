@@ -23,7 +23,30 @@ const shortDate = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "sho
 const longDate = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" });
 const chartNumber = new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 });
 const percentage = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 1 });
-const reportColors = ["var(--chart-a)", "var(--chart-b)", "#48a7bd", "#7291ca", "#a184cb", "var(--text-f)"];
+const reportColors = ["#6637ed", "#854cf5", "#a276fb", "#bda2fc", "#d0bafd", "#e2d4fe"];
+
+function renderDonutArcs(slices) {
+  const visible = slices.filter(({ amount }) => amount > 0);
+  const total = visible.reduce((sum, { amount }) => sum + amount, 0);
+  const ring = 'cx="60" cy="60" r="48" pathLength="100" transform="rotate(-90 60 60)"';
+  const strokeWidth = 13;
+  const circumference = 2 * Math.PI * 48;
+  const gap = 2;
+  const drawable = 100 - visible.length * gap;
+  let start = gap / 2;
+  const arcs = visible.map(({ amount, color }) => {
+    if (visible.length === 1) return `<circle ${ring} stroke="${color}" stroke-width="${strokeWidth}"/>`;
+    const length = amount / total * drawable;
+    // Keep a rounded cap inside its slice even when the category represents a fraction of a percent.
+    const width = Math.min(strokeWidth, length * circumference / 100 * 0.98);
+    const cap = width * 100 / circumference;
+    const arc = `<circle ${ring} stroke="${color}" stroke-width="${width}" stroke-dasharray="${length - cap} 100"
+      stroke-dashoffset="${-(start + cap / 2)}"/>`;
+    start += length + gap;
+    return arc;
+  });
+  return `<svg class="donut-arcs" viewBox="0 0 120 120" aria-hidden="true">${arcs.join("")}</svg>`;
+}
 
 let selectedDueDate = "";
 let selectedDueGroup = "all";
@@ -440,21 +463,36 @@ function renderReportCategories(total) {
     if (movement.type !== "expense") continue;
     categories.set(movement.category, (categories.get(movement.category) || 0) + movement.amount);
   }
-  const sorted = [...categories.entries()].sort((a,b) => b[1] - a[1]);
+  const sorted = [...categories.entries()].filter(([, amount]) => amount > 0).sort((a,b) => b[1] - a[1]);
   if (!total || !sorted.length) {
     byId("reportCategories").innerHTML = '<div class="empty-card"><p>Sin gastos en el período.</p></div>';
     return;
   }
   const groups = sorted.slice(0, 5);
-  if (sorted.length > 5) groups.push(["Otros", sorted.slice(5).reduce((sum, [,amount]) => sum + amount, 0)]);
-  let start = 0;
-  const slices = groups.map(([,amount], index) => {
-    const stop = start + amount / total * 100;
-    const slice = `${reportColors[index]} ${start}% ${stop}%`;
-    start = stop;
-    return slice;
-  });
-  byId("reportCategories").innerHTML = `<div class="category-layout"><div class="report-donut" style="background:conic-gradient(${slices.join(",")})"><div><strong>${esc(displayMoney(total))}</strong><small>Gastos</small></div></div><ul class="category-legend">${groups.map(([name,amount], index) => `<li><span class="legend-dot" style="--dot:${reportColors[index]}"></span><span>${esc(name)}</span><strong>${percentage.format(amount / total)}</strong></li>`).join("")}</ul></div>`;
+  if (sorted.length > 5) {
+    const label = groups.some(([name]) => name === "Otros") ? "Otras categorías" : "Otros";
+    groups.push([label, sorted.slice(5).reduce((sum, [, amount]) => sum + amount, 0)]);
+  }
+  const slices = groups.map(([name, amount], index) => ({ name, amount, color: reportColors[index] }));
+  const formattedTotal = displayMoney(total);
+  byId("reportCategories").innerHTML = `
+    <div class="category-layout">
+      <div class="report-donut">
+        ${renderDonutArcs(slices)}
+        <div class="report-donut-label"><small>Gastos</small><strong style="--total-length:${formattedTotal.length}">${esc(formattedTotal)}</strong></div>
+      </div>
+      <div class="category-breakdown">
+        <ul class="category-legend" aria-label="Desglose de gastos por categoría">
+          ${slices.map(({ name, amount, color }) => `<li>
+            <span class="legend-dot" style="--dot:${color}" aria-hidden="true"></span>
+            <span class="category-name">${esc(name)}</span>
+            <span class="category-share">${percentage.format(amount / total)}</span>
+            <strong class="category-amount">${esc(displayMoney(amount))}</strong>
+          </li>`).join("")}
+        </ul>
+        <div class="category-total"><span>Total</span><strong>${esc(formattedTotal)}</strong></div>
+      </div>
+    </div>`;
 }
 
 function renderCards() {

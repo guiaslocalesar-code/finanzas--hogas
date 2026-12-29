@@ -63,7 +63,7 @@
     #goalFields{border:0;min-width:0}
     @media(max-width:480px){.bottom-nav{border-radius:18px 18px 0 0}.tx-filters{width:100%}.tx-filters .fsel{min-height:40px}}
   </style>
-  <link rel="stylesheet" href="/finanzas.css?v=7">
+  <link rel="stylesheet" href="/finanzas.css?v=8">
   <link rel="stylesheet" href="/tarjetas.css?v=5">
 </head>
 <body>
@@ -910,28 +910,13 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
 
     function goalDonut(progress, name, label = "Avance") {
       const percent = Math.floor(progress);
-      const ring = '<circle cx="60" cy="60" r="48" pathLength="100" transform="rotate(-90 60 60)"';
-      const strokeWidth = 13;
-      const circumference = 2 * Math.PI * 48;
-      const gap = 2;
-      const drawable = 100 - 2 * gap;
-
-      function segment(value, start, color) {
-        const length = value * drawable / 100;
-        // Shrink the stroke for very small slices so the rounded caps fit inside their share.
-        const width = Math.min(strokeWidth, length * circumference / 100 * 0.98);
-        const cap = width * 100 / circumference;
-        return ring + ' class="' + color + '" stroke-width="' + width +
-          '" stroke-dasharray="' + (length - cap) + ' 100" stroke-dashoffset="' + -(start + cap / 2) + '"/>';
-      }
-
-      const arcs = progress === 0 || progress === 100
-        ? ring + ' class="' + (progress === 100 ? 'goal-arc-saved' : 'goal-arc-remaining') + '" stroke-width="' + strokeWidth + '"/>'
-        : segment(progress, gap / 2, 'goal-arc-saved') +
-          segment(100 - progress, progress * drawable / 100 + gap * 1.5, 'goal-arc-remaining');
+      const arcs = renderDonutArcs([
+        { amount: progress, color: "var(--goal-saved)" },
+        { amount: 100 - progress, color: "var(--goal-remaining)" }
+      ]);
       return '<div class="goal-donut" role="progressbar" aria-label="' + esc(label + " · " + name) +
         '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percent + '">' +
-        '<svg viewBox="0 0 120 120" aria-hidden="true">' + arcs + '</svg>' +
+        arcs +
         '<div class="goal-donut-label" aria-hidden="true"><span>' + esc(label) + '</span><strong>' + percent + '%</strong></div></div>';
     }
 
@@ -1330,7 +1315,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       </div>
     </div>
   </dialog>
-  <script src="/finanzas.js?v=5" defer></script>
+  <script src="/finanzas.js?v=6" defer></script>
   <script src="/tareas.js?v=4" defer></script>
   <script src="/mercado-pago.js?v=2" defer></script>
   <script src="/tarjetas.js?v=5" defer></script>
