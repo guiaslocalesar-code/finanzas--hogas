@@ -297,6 +297,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .personal-goal { display: grid; min-width: 0; gap: 15px; }
 .personal-goal-top { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: start; }
 .personal-goal-top h2 { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+.goal-kind { display: inline-block; margin-bottom: 5px; padding: 3px 8px; border-radius: 8px; background: var(--primary-hl2); color: var(--primary); font-size: 12px; font-weight: 700; }
 .personal-goal-top p { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--text-m); font-size: 13px; }
 .personal-goal-top .ui-icon { width: 16px; height: 16px; }
 .personal-goal-body {
@@ -328,10 +329,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .goal-key-remaining::before { background: var(--goal-remaining); }
 .goal-amounts dd { margin: 2px 0 0; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .goal-amounts div:first-child dd { font-size: 19px; }
+.goal-personal-status { color: var(--text-m); font-size: 14px; }
 .personal-goal-footer { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; padding-top: 10px; border-top: 1px solid var(--divider); color: var(--text-m); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
 .personal-goal-footer strong { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; }
 .goal-complete .personal-goal-body { --goal-saved: var(--success); }
 .goal-complete .personal-goal-footer span { color: var(--success); }
+.goal-complete .goal-personal-status { color: var(--success); }
+.goal-over-limit .personal-goal-body { --goal-saved: var(--error); --goal-remaining: var(--error-hl); }
+.goal-over-limit .goal-key-remaining + dd { color: var(--error); }
 @media (max-width: 540px) {
   .goals-hero { gap: 14px; }
   .personal-goal-grid { grid-template-columns: 1fr; }
@@ -370,10 +375,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .task-daybar { padding:12px 22px; font-size:14px; background:var(--primary-hl2); }
 .task-daybar button,.task-toolbar #taskTodayButton { color:var(--primary); font-weight:700; font-size:14px; }
 .task-list { list-style:none; padding:0; margin:0; }
-.task-row { display:flex; gap:8px; padding:12px 18px 12px 12px; align-items:center; }
+.task-row { display:flex; gap:12px; padding:12px 18px; align-items:center; }
 .task-row + .task-row { border-top:1px solid var(--divider); }
-.task-check { display:grid; place-items:center; width:44px; height:44px; flex:none; cursor:pointer; }
-.task-check input { accent-color:var(--primary); width:21px; height:21px; cursor:pointer; }
+.task-row-actions { display:flex; flex:none; gap:8px; align-items:center; }
+.task-toggle { display:inline-flex; align-items:center; gap:6px; min-height:44px; color:var(--primary); background:var(--primary-hl2); }
+.task-toggle:hover { background:var(--primary-hl); }
+.task-toggle .ui-icon { width:17px; height:17px; }
 .task-name { text-align:left; flex:1; min-width:0; display:grid; gap:4px; padding-block:6px; overflow-wrap:anywhere; }
 .task-name p,.task-name small,.task-empty p,.task-alerts p,.task-alerts small { color:var(--text-m); font-size:14px; line-height:1.5; }
 .task-name p { white-space:pre-wrap; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
@@ -430,7 +437,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .task-toolbar [aria-pressed] { padding:15px 3px 12px; font-size:13px; }
   .task-board .task-toolbar { padding-inline:10px; }
   .task-toolbar [aria-pressed] span { margin-left:3px; padding:1px 5px; }
-  .task-row { padding:8px 10px 8px 0; gap:2px; }
+  .task-row { flex-direction:column; align-items:stretch; padding:12px 14px; gap:8px; }
+  .task-row-actions { justify-content:flex-end; }
   .task-empty { min-height:220px; padding:24px 14px; }
   .task-empty strong { font-size:18px; }
   #taskDrawer .goal-drawer-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }

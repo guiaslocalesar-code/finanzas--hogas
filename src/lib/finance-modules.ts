@@ -1572,7 +1572,7 @@ export async function listPersonalGoals(env: Env, ownerId: string): Promise<Pers
   const snapshot = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
   return snapshot.rows
     .map((row) => rowToPersonalGoal(snapshot.headers, row))
-    .filter((goal) => goal.ownerId === ownerId && goal.id && goal.targetAmount > 0)
+    .filter((goal) => goal.ownerId === ownerId && goal.id && (goal.kind === "personal" || goal.targetAmount > 0))
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 }
 
@@ -1582,6 +1582,7 @@ export async function createPersonalGoal(
   id: string,
   input: PersonalGoalInput
 ): Promise<{ goal: PersonalGoalRecord; created: boolean }> {
+  validatePersonalGoal(input);
   const snapshot = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
   const existing = findPersonalGoal(snapshot, ownerId, id);
   if (existing) return replayPersonalGoal(existing.goal, input);
@@ -1636,11 +1637,20 @@ export async function createPersonalGoal(
 }
 
 function replayPersonalGoal(goal: PersonalGoalRecord, input: PersonalGoalInput) {
-  if (goal.name !== input.name || goal.currency !== input.currency || goal.targetAmount !== input.targetAmount ||
-      goal.savedAmount !== input.savedAmount || goal.targetDate !== input.targetDate) {
+  if (Object.entries(input).some(([field, value]) => goal[field as keyof PersonalGoalInput] !== value)) {
     throw new AppError("validate", "El objetivo ya existe con otros valores. Actualizá la lista para editarlo.", undefined, 409);
   }
   return { goal, created: false };
+}
+
+function validatePersonalGoal(goal: PersonalGoalInput) {
+  const invalid = goal.kind === "personal"
+    ? goal.currency || goal.targetAmount || goal.savedAmount || goal.spentAmount || goal.completed
+    : !goal.currency || goal.targetAmount <= 0 || goal.progressPercent ||
+      (goal.kind === "saving" ? goal.spentAmount || goal.completed : goal.savedAmount);
+  if (invalid) {
+    throw new AppError("validate", "Revisá los campos correspondientes al tipo de objetivo.", undefined, 400);
+  }
 }
 
 export async function updatePersonalGoal(
@@ -1652,6 +1662,7 @@ export async function updatePersonalGoal(
   const snapshot = await readModuleSheet(env, PERSONAL_GOAL_SHEET_NAME, PERSONAL_GOAL_HEADERS);
   const match = findPersonalGoal(snapshot, ownerId, id);
   if (!match) return null;
+  validatePersonalGoal({ ...match.goal, ...patch });
 
   const changes = { ...patch, updatedAt: new Date().toISOString() };
   const data = Object.entries(changes).map(([header, value]) => {
@@ -3131,13 +3142,18 @@ function rowToBudget(headers: string[], row: string[]): BudgetRecord {
 
 function rowToPersonalGoal(headers: string[], row: string[]): PersonalGoalRecord {
   const record = rowToObject(headers, row);
+  const kind = record.kind === "personal" || record.kind === "spending" ? record.kind : "saving";
   return {
     id: stringValue(record.id),
     ownerId: stringValue(record.ownerId),
     name: stringValue(record.name),
-    currency: normalizeCurrency(record.currency),
+    kind,
+    currency: kind === "personal" ? "" : normalizeCurrency(record.currency),
     targetAmount: numberValue(record.targetAmount),
     savedAmount: numberValue(record.savedAmount),
+    spentAmount: numberValue(record.spentAmount),
+    progressPercent: numberValue(record.progressPercent),
+    completed: booleanValue(record.completed, false),
     targetDate: stringValue(record.targetDate),
     createdAt: stringValue(record.createdAt),
     updatedAt: stringValue(record.updatedAt)

@@ -99,6 +99,7 @@ import {
   CARD_SUMMARY_SHEET_NAME,
   DEFAULT_HEADERS,
   INSTALLMENT_DETAIL_SHEET_NAME,
+  PERSONAL_GOAL_KINDS,
   SHEET_NAME
 } from "./lib/types";
 
@@ -1013,11 +1014,24 @@ const moneyInput = z.number().min(0).max(1_000_000_000_000).refine(
 );
 const goalFields = z.object({
   name: z.string().trim().min(1).max(100),
-  targetAmount: moneyInput.refine((value) => value > 0, "El monto del objetivo debe ser mayor que cero."),
+  targetAmount: moneyInput,
   savedAmount: moneyInput,
+  spentAmount: moneyInput,
+  progressPercent: z.number().int().min(0).max(100),
+  completed: z.boolean(),
   targetDate: z.union([z.literal(""), z.iso.date()])
 });
-const goalCreate = goalFields.extend({ id: z.uuid(), currency: z.enum(["ARS", "USD"]) }).strict();
+const goalCreate = goalFields.extend({
+  id: z.uuid(),
+  kind: z.enum(PERSONAL_GOAL_KINDS).default("saving"),
+  currency: z.enum(["", "ARS", "USD"]).default(""),
+  targetAmount: moneyInput.default(0),
+  savedAmount: moneyInput.default(0),
+  spentAmount: moneyInput.default(0),
+  progressPercent: goalFields.shape.progressPercent.default(0),
+  completed: z.boolean().default(false),
+  targetDate: goalFields.shape.targetDate.default("")
+}).strict();
 const goalPatch = goalFields.partial().strict().refine((value) => Object.keys(value).length > 0);
 
 app.get("/api/goals", async (c) => {

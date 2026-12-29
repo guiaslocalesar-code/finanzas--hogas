@@ -80,13 +80,17 @@ window.taskList = (() => {
         (overdue(task) ? "Vencida · " : "") + due + (task.dueTime ? " · " + task.dueTime + " hs" : "");
       const tone = task.completedAt ? "" : overdue(task) ? "task-overdue" : task.dueDate === now ? "task-due-today" : "";
       return `<li class="task-row" data-task-id="${esc(task.id)}">
-        <label class="task-check"><input type="checkbox" ${task.completedAt ? "checked" : ""} ${toggling.has(task.id) ? "disabled" : ""}
-          aria-label="${task.completedAt ? "Reabrir" : "Completar"} ${esc(task.title)}"></label>
         <button class="task-name" type="button"><strong>${esc(task.title)}</strong>
           <small class="${tone}">${esc(label)}${task.reminderMinutes && !task.completedAt ? uiIcon("bell") + (task.notifiedAt ? "Avisado" : "Aviso") : ""}</small>
           ${task.notes ? `<p>${esc(task.notes)}</p>` : ""}
         </button>
-        <button type="button" class="mini-btn task-edit" aria-label="Editar ${esc(task.title)}">Editar</button>
+        <div class="task-row-actions">
+          <button type="button" class="mini-btn task-edit" aria-label="Editar ${esc(task.title)}">Editar</button>
+          <button type="button" class="mini-btn task-toggle" data-complete="${!task.completedAt}" ${toggling.has(task.id) ? "disabled" : ""}
+            aria-label="${task.completedAt ? "Reabrir" : "Completar"} ${esc(task.title)}">
+            ${uiIcon(task.completedAt ? "refresh" : "checklist")}${task.completedAt ? "Reabrir" : "Completar"}
+          </button>
+        </div>
       </li>`;
     }).join("");
     byId("taskEmpty").hidden = !loaded || shown.length > 0;
@@ -238,21 +242,20 @@ window.taskList = (() => {
     }
   }
 
-  async function toggle(event) {
-    const input = event.target.closest(".task-check input");
-    if (!input) return;
-    const { taskId } = input.closest(".task-row").dataset;
+  async function toggle(button) {
+    const { taskId } = button.closest(".task-row").dataset;
+    if (toggling.has(taskId)) return;
     const session = sessionVersion;
     toggling.add(taskId);
-    input.disabled = true;
+    button.disabled = true;
     try {
       const task = await requestJson(`/api/tasks/${encodeURIComponent(taskId)}`, {
-        method: "PATCH", body: JSON.stringify({ completed: input.checked })
+        method: "PATCH", body: JSON.stringify({ completed: button.dataset.complete === "true" })
       });
       if (session !== sessionVersion || !currentUser) return;
       applyTask(task);
       textAt("taskAnnouncement", task.completedAt ? "Tarea completada." : "Tarea reabierta.");
-      if (currentPanel === "tasksPanel" && (document.activeElement === input || document.activeElement === document.body)) {
+      if (currentPanel === "tasksPanel" && (document.activeElement === button || document.activeElement === document.body)) {
         focusById(showCompleted ? "taskDoneFilter" : "taskPendingFilter");
       }
     } catch (error) {
@@ -262,7 +265,7 @@ window.taskList = (() => {
     } finally {
       if (session === sessionVersion) {
         toggling.delete(taskId);
-        const current = rows.querySelector(`[data-task-id="${CSS.escape(taskId)}"] input`);
+        const current = rows.querySelector(`[data-task-id="${CSS.escape(taskId)}"] .task-toggle`);
         if (current) current.disabled = false;
       }
     }
@@ -308,8 +311,9 @@ window.taskList = (() => {
   byId("taskCancel").addEventListener("click", close);
   drawer.addEventListener("click", event => { if (event.target === drawer) close(); });
   drawer.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
-  rows.addEventListener("change", toggle);
   rows.addEventListener("click", event => {
+    const toggleButton = event.target.closest(".task-toggle");
+    if (toggleButton) return toggle(toggleButton);
     const button = event.target.closest(".task-edit, .task-name");
     if (button) edit(tasks.find(task => task.id === button.closest(".task-row").dataset.taskId));
   });

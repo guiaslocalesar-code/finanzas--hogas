@@ -119,8 +119,10 @@ export const BUDGET_HEADERS = [
 
 export const PERSONAL_GOAL_SHEET_NAME = "ObjetivosPersonales";
 export const PERSONAL_GOAL_HEADERS = [
-  "id", "ownerId", "name", "currency", "targetAmount", "savedAmount", "targetDate", "createdAt", "updatedAt"
+  "id", "ownerId", "name", "currency", "targetAmount", "savedAmount", "targetDate", "createdAt", "updatedAt",
+  "kind", "spentAmount", "progressPercent", "completed"
 ] as const;
+export const PERSONAL_GOAL_KINDS = ["saving", "spending", "personal"] as const;
 
 export const PERSONAL_TASK_SHEET_NAME = "TareasPersonales";
 export const PERSONAL_TASK_HEADERS = [
@@ -407,10 +409,14 @@ export interface BudgetSummaryResponse {
 }
 
 export interface PersonalGoalInput {
+  kind: typeof PERSONAL_GOAL_KINDS[number];
   name: string;
-  currency: "ARS" | "USD";
+  currency: "ARS" | "USD" | "";
   targetAmount: number;
   savedAmount: number;
+  spentAmount: number;
+  progressPercent: number;
+  completed: boolean;
   targetDate: string;
 }
 
@@ -421,7 +427,7 @@ export interface PersonalGoalRecord extends PersonalGoalInput {
   updatedAt: string;
 }
 
-export type PersonalGoalUpdate = Partial<Omit<PersonalGoalInput, "currency">>;
+export type PersonalGoalUpdate = Partial<Omit<PersonalGoalInput, "currency" | "kind">>;
 
 export interface PersonalTaskInput {
   dueTime: string;

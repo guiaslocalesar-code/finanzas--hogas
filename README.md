@@ -23,11 +23,12 @@ La navegación usa una barra lateral en escritorio y una barra inferior en celul
 
 ## Objetivos personales
 
-En **Más → Objetivos**, cada cuenta puede crear metas de ahorro en ARS o USD, fijar una fecha opcional y actualizar el total ahorrado. El avance se calcula con el monto de la meta y el saldo registrado manualmente. Los objetivos se guardan en la pestaña `ObjetivosPersonales` de Google Sheets, que se inicializa al abrir la sección. Este registro es independiente de los movimientos.
+En **Más → Objetivos**, cada cuenta puede crear metas de ahorro en ARS o USD, límites de gasto y metas personales. El ahorro se completa al alcanzar el importe. Un límite muestra el gasto acumulado y cuánto queda disponible o cuánto se excedió. El usuario lo cierra cuando termina de seguirlo. Las metas personales usan un porcentaje de avance de 0 a 100 y pueden tener una fecha opcional. Los importes de los objetivos se actualizan manualmente en su ficha. Este registro es independiente de los movimientos.
 
 - `GET /api/goals` lista los objetivos de la cuenta autenticada.
-- `POST /api/goals` crea un objetivo con `id` UUID, `name`, `currency`, `targetAmount`, `savedAmount` y `targetDate` (fecha ISO o cadena vacía). Al reintentar, reutilizá el mismo UUID y los mismos valores.
-- `PATCH /api/goals/:id` actualiza los campos enviados entre `name`, `targetAmount`, `savedAmount` y `targetDate`. El saldo se envía como total.
+- `POST /api/goals` acepta `id` UUID, `name`, `kind` (`saving`, `spending` o `personal`) y `targetDate` (fecha ISO o cadena vacía). Ahorro y límites requieren `currency` y `targetAmount`. El campo acumulado es `savedAmount` para ahorro o `spentAmount` para gasto. En gasto, `completed` indica que el usuario cerró el seguimiento. Una meta personal usa `progressPercent`.
+- `PATCH /api/goals/:id` acepta cambios a los campos del tipo registrado. La moneda y el tipo se fijan al crear el objetivo. Enviá el acumulado total para actualizar un monto.
+- Los registros anteriores de `ObjetivosPersonales` se leen como metas de ahorro. Los campos nuevos se agregan al final de la hoja.
 
 ## Tareas personales
 
