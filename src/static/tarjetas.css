@@ -1,9 +1,7 @@
 .cards-controls { display: grid; gap: 14px; margin-bottom: 14px; }
 .cards-controls .section-tabs { justify-self: start; margin: 0; flex-wrap: wrap; }
-.cards-filters, .cards-action-row, .cards-purchase-controls, .bank-buttons, .cards-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.cards-filters, .cards-purchase-controls, .bank-buttons, .cards-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .card-view-toolbar { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.cards-action-row { justify-content: end; }
-.cards-action-row .mini-btn { display: inline-flex; gap: 6px; align-items: center; min-height: 38px; }
 .cards-company { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; min-height: 38px; cursor: pointer; }
 .cards-company input, .card-tile-toggle input { appearance: auto; -webkit-appearance: checkbox; accent-color: var(--primary); inline-size: 17px; block-size: 17px; flex: 0 0 auto; cursor: pointer; }
 .cards-company input[role=switch] { appearance: none; -webkit-appearance: none; position: relative; inline-size: 36px; block-size: 21px; border-radius: 24px; border: 1px solid var(--border); background: var(--surface-off); }
@@ -132,7 +130,6 @@
 .cards-purchase-controls label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .cards-purchase-controls select { min-height: 38px; }
 .financed-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; width: 100%; gap: 10px; text-align: left; color: var(--text); }
-.cards-action-row .page-action, .drawer-footer .page-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; min-height: 38px; border-radius: 9px; background: var(--primary); color: var(--text-inv); font-weight: 700; }
 .drawer-content { display: flex; flex-direction: column; min-height: 100%; }
 .drawer-head, .drawer-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 15px 20px; background: var(--surface); }
 .drawer-head { position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--divider); }
@@ -157,8 +154,6 @@
   .card-choice-slot { flex-basis: 181px; width: 181px; }
   .card-bank-trigger { min-height: 30px; }
   .card-view-toolbar { display: grid; }
-  .cards-action-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .cards-action-row .mini-btn, .cards-action-row .page-action { justify-content: center; font-size: 13px; padding-inline: 6px; white-space: nowrap; }
   .card-main-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .card-home-metric { grid-column: 1 / -1; }
   .card-chart-legend .chart-forecast-label { margin-left: 0; }

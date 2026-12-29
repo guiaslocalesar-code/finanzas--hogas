@@ -92,7 +92,6 @@ window.taskList = (() => {
     byId("taskEmpty").hidden = !loaded || shown.length > 0;
     textAt("taskEmptyTitle", selectedDay ? "Sin tareas para esta fecha" : showCompleted ? "Todavía no hay tareas completadas" : pending.length ? "Sin tareas para hoy" : "Tu lista está libre");
     textAt("taskEmptyText", showCompleted ? "Acá podés revisar y reabrir las tareas que marcaste." : "¿Qué querés tener presente?");
-    byId("taskFirst").hidden = showCompleted;
   }
 
   function selectDay(value) {
@@ -294,7 +293,6 @@ window.taskList = (() => {
       toast("Seleccioná el texto y copialo.");
     }
   });
-  byId("taskFirst").addEventListener("click", () => edit());
   byId("taskClear").addEventListener("click", () => selectDay(""));
   byId("taskTodayButton").addEventListener("click", () => selectDay(dayKey.format(new Date())));
   byId("taskDelete").addEventListener("click", remove);

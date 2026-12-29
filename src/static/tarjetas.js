@@ -224,10 +224,7 @@
         <div class="card-view-toolbar"><div class="cards-filters">
           <label class="cards-company card-company-filter"><input type="checkbox" data-card-filter="company" ${state.company?"checked":""} role="switch"> Mostrar gastos de empresa</label>
           <label class="card-currency">Moneda <select class="fsel" data-card-filter="currency">${currencies}</select></label>
-        </div>${state.view==="summary" ? `<div class="cards-action-row">
-          <button class="mini-btn" data-card-action="record" type="button">${uiIcon("plus")} Registrar consumo</button>
-          <button class="page-action" data-card-action="import" type="button">${uiIcon("plus")} Importar resumen</button>
-        </div>` : ""}</div>` : ""}
+        </div></div>` : ""}
     </div>
     ${state.view==="wallet"?wallet():state.view==="purchases"?purchaseView():summaryView(month,months,index)}`;
     root.append(bankPopup);
@@ -327,8 +324,7 @@
       ${balance?.difference?`<p class="sheet-sub">Diferencia sin conciliar · ${esc(moneyText(balance.difference,code))}</p>`:""}
       <div class="bank-buttons"><button class="mini-btn" type="button" data-card-action="edit-statement" data-value="${id}" data-currency="${esc(code)}">Editar resumen</button>
       ${balance?.remaining>0?`<button class="mini-btn primary" type="button" data-card-action="payment" data-value="${id}" data-currency="${esc(code)}">Registrar pago</button>`:""}</div>` : `
-      <p class="card-empty-note">Todavía no hay un resumen para este mes.</p>
-      <button class="mini-btn" type="button" data-card-action="import" data-value="${esc(card.cardId)}">Importar resumen</button>`}`;
+      <p class="card-empty-note">Todavía no hay un resumen para este mes.</p>`}`;
     if (!bankTrigger) {
       bankTrigger = trigger;
       trigger.setAttribute("aria-expanded", "true");
@@ -369,7 +365,7 @@
       </button>`;
     };
     return `<section class="sheet-card card-financed">
-      <div class="sheet-hdr"><h2 class="sheet-title">Compras financiadas</h2><button class="mini-btn" type="button" data-card-action="record">${uiIcon("plus")} Cargar compra</button></div>
+      <div class="sheet-hdr"><h2 class="sheet-title">Compras financiadas</h2></div>
       <div class="cards-purchase-controls"><div class="cards-chips">${button("active","Activas",!state.history,"history")}${button("past","Historial",state.history,"history")}</div>
         <label>Ordenar <select class="fsel" data-card-filter="sort">${[["lastDueDate","Finalización"],["pending","Saldo pendiente"],["amount","Importe mensual"]].map(([key,label])=>`<option value="${key}" ${state.sort===key?"selected":""}>${label}</option>`).join("")}</select></label></div>
       ${sorted.filter((row)=>row.kind==="purchase").map(purchaseRow).join("") || '<p class="cards-empty">No hay compras financiadas para esta selección.</p>'}
@@ -750,8 +746,6 @@
         break;
       case "bank-currency": if (bankTrigger) showBankPopup(bankTrigger,value); break;
       case "close-bank": closeBankPopup(true); break;
-      case "import": importDrawer(value || undefined); break;
-      case "record": recordDrawer(); break;
       case "entry": entryDrawer(selectedLine(value)); break;
       case "edit-statement": statementDrawer(selectedStatement(value),button.dataset.currency); break;
       case "payment": paymentDrawer(selectedStatement(value),button.dataset.currency); break;
@@ -778,5 +772,21 @@
       root.querySelector("[data-card-filter='"+input.dataset.cardFilter+"']")?.focus({preventScroll:true});
     }
   });
-  window.cardWorkspace={ load, reset, render, show, closeBankPopup, addCard:editCardDrawer };
+  async function create(action) {
+    if (action === "card") {
+      editCardDrawer();
+      return;
+    }
+    const owner = currentUser?.userId;
+    try {
+      if (!state.data) await load();
+      if (!state.data || owner !== currentUser?.userId || currentPanel !== "cardsPanel" || quickUnlockState.pending) return;
+      if (action === "import") importDrawer();
+      if (action === "record") recordDrawer();
+    } catch (error) {
+      toast(error.message || "No se pudieron cargar las tarjetas.");
+    }
+  }
+
+  window.cardWorkspace={ load, reset, render, show, closeBankPopup, create };
 })();

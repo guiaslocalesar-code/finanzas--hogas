@@ -1,15 +1,15 @@
 "use strict";
 
 const panelDetails = {
-  summaryPanel: { title: "Inicio", month: true, mainTab: "summaryPanel" },
-  activityPanel: { title: "Movimientos", month: true, action: "Registrar", mainTab: "activityPanel" },
-  cardsPanel: { title: "Tarjetas", action: "Agregar tarjeta", mainTab: "cardsPanel" },
+  summaryPanel: { title: "Inicio", month: true, action: "Nuevo movimiento", mainTab: "summaryPanel" },
+  activityPanel: { title: "Movimientos", month: true, action: "Nuevo movimiento", mainTab: "activityPanel" },
+  cardsPanel: { title: "Tarjetas", action: "Agregar", mainTab: "cardsPanel" },
   duePanel: { title: "Vencimientos", subtitle: "Calendario y estado de tus pagos", month: true, action: "Nuevo vencimiento" },
-  budgetsPanel: { title: "Presupuestos", month: true, action: "Editar metas" },
+  budgetsPanel: { title: "Presupuestos", month: true, action: "Nuevo presupuesto" },
   reportsPanel: { title: "Reportes", subtitle: "Análisis de los movimientos del hogar", month: true },
   goalsPanel: { title: "Objetivos", action: "Nuevo objetivo" },
   tasksPanel: { title: "Tareas", action: "Nueva tarea" },
-  settingsPanel: { title: "Configuración" },
+  settingsPanel: { title: "Configuración", action: "Nuevo usuario", adminOnly: true },
   statementsPanel: { title: "Resúmenes", month: true, mainTab: "cardsPanel" },
   installmentsPanel: { title: "Cuotas", action: "Nueva cuota", mainTab: "cardsPanel" },
   reimbursementsPanel: { title: "Reintegros", action: "Nuevo reintegro" }
@@ -78,10 +78,8 @@ function activateFinancePanel(panelId) {
   textAt("pageTitle", page.title);
   textAt("pageSubtitle", page.subtitle || "");
   byId("pageSubtitle").hidden = !page.subtitle;
-  byId("periodControl").hidden = !page.month;
-  const action = byId("pageAction");
-  action.hidden = !page.action;
-  action.innerHTML = page.action ? uiIcon("plus") + `<span>${esc(page.action)}</span>` : "";
+  byId("periodControl").parentElement.hidden = !page.month;
+  renderCreateDock(panelId);
   qsa(".bottom-nav > .nav-tab").forEach(button => {
     const active = button.dataset.panel === page.mainTab;
     button.classList.toggle("on", active);
@@ -93,6 +91,81 @@ function activateFinancePanel(panelId) {
   if (panelId === "reportsPanel") renderReports();
   if (panelId === "cardsPanel") renderCards();
   if (panelId === "duePanel") renderAccountsPayable();
+}
+
+const movementChoices = [["income", "Registrar ingreso", "arrowUp"], ["expense", "Registrar gasto", "arrowDown"]];
+const createChoices = {
+  summaryPanel: movementChoices,
+  activityPanel: movementChoices,
+  cardsPanel: [["card", "Agregar tarjeta", "card"], ["record", "Registrar consumo", "activity"], ["import", "Importar resumen", "calendar"]]
+};
+
+function closeCreateChoices(restoreFocus = false) {
+  const choices = byId("createChoices");
+  if (choices.hidden) return;
+  choices.hidden = true;
+  const fab = byId("globalFab");
+  fab.setAttribute("aria-expanded", "false");
+  if (restoreFocus) fab.focus({ preventScroll: true });
+}
+
+function renderCreateDock(panelId) {
+  closeCreateChoices();
+  const page = panelDetails[panelId];
+  const available = page.action && (!page.adminOnly || currentUser?.role === "superadmin");
+  byId("createDock").hidden = !available;
+  if (!available) return;
+
+  const fab = byId("globalFab");
+  const options = createChoices[panelId];
+  textAt("globalFabLabel", page.action);
+  fab.setAttribute("aria-label", options && panelId === "cardsPanel" ? "Agregar en Tarjetas" : page.action);
+  if (options) {
+    fab.setAttribute("aria-expanded", "false");
+    fab.setAttribute("aria-controls", "createChoices");
+  } else {
+    fab.removeAttribute("aria-expanded");
+    fab.removeAttribute("aria-controls");
+  }
+  byId("createChoices").innerHTML = (options || []).map(([value, label, icon]) =>
+    '<button type="button" data-create="' + value + '">' + uiIcon(icon) + '<span>' + label + '</span></button>').join("");
+}
+
+function bindCreateDock() {
+  const dock = byId("createDock");
+  const fab = byId("globalFab");
+  const choices = byId("createChoices");
+  fab.addEventListener("click", () => {
+    if (!createChoices[currentPanel]) {
+      handleFab();
+      return;
+    }
+    if (!choices.hidden) {
+      closeCreateChoices();
+      return;
+    }
+    choices.hidden = false;
+    fab.setAttribute("aria-expanded", "true");
+    choices.querySelector("button")?.focus();
+  });
+  choices.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-create]");
+    if (!button) return;
+    closeCreateChoices(true);
+    handleFab(button.dataset.create);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!dock.contains(event.target)) closeCreateChoices();
+  });
+  dock.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !dock.contains(event.relatedTarget)) closeCreateChoices();
+  });
+  dock.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !choices.hidden) {
+      event.preventDefault();
+      closeCreateChoices(true);
+    }
+  });
 }
 
 function initTheme() {
