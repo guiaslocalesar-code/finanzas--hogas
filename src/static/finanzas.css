@@ -24,6 +24,11 @@
   --sidebar: #f8fafb;
   --chart-a: #006c6a;
   --chart-b: #96e4ce;
+  --report-mint: #69b9a3;
+  --report-blue: #357e92;
+  --report-sage: #89ae9f;
+  --report-teal: #329990;
+  --report-slate: #8399a4;
   --balance-top: #057878;
   --balance-bottom: #005c63;
   --sh-sm: 0 2px 8px #1c394908;
@@ -56,6 +61,11 @@
   --sidebar: #142329;
   --chart-a: #14a89d;
   --chart-b: #91f4d5;
+  --report-mint: #91f4d5;
+  --report-blue: #56a9bf;
+  --report-sage: #a0c4b5;
+  --report-teal: #66cbbb;
+  --report-slate: #93acb8;
   --balance-top: #087d7e;
   --balance-bottom: #005a60;
   --sh-sm: 0 2px 8px #0002;

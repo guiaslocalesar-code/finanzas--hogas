@@ -23,7 +23,7 @@ const shortDate = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "sho
 const longDate = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" });
 const chartNumber = new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 });
 const percentage = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 1 });
-const reportColors = ["#6637ed", "#854cf5", "#a276fb", "#bda2fc", "#d0bafd", "#e2d4fe"];
+const reportColors = ["var(--chart-a)", "var(--report-mint)", "var(--report-blue)", "var(--report-sage)", "var(--report-teal)", "var(--report-slate)"];
 
 function renderDonutArcs(slices) {
   const visible = slices.filter(({ amount }) => amount > 0);
