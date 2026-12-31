@@ -104,7 +104,9 @@ export const ACCOUNTS_PAYABLE_HEADERS = [
   "status",
   "ownerType",
   "createdBy",
-  "createdAt"
+  "createdAt",
+  "account",
+  "paymentReceipts"
 ] as const;
 
 export const BUDGET_SHEET_NAME = "Presupuestos";
@@ -127,8 +129,9 @@ export const PERSONAL_GOAL_KINDS = ["saving", "spending", "personal"] as const;
 export const PERSONAL_TASK_SHEET_NAME = "TareasPersonales";
 export const PERSONAL_TASK_HEADERS = [
   "id", "ownerId", "title", "notes", "dueDate", "completedAt", "createdAt", "updatedAt",
-  "dueTime", "reminderMinutes", "notifiedAt", "deletedAt"
+  "dueTime", "reminderMinutes", "notifiedAt", "deletedAt", "assigneeId", "priority"
 ] as const;
+export const TASK_PRIORITIES = ["baja", "normal", "alta", "urgente"] as const;
 
 export const APP_USER_SHEET_NAME = "Usuarios";
 export const APP_USER_HEADERS = [
@@ -383,6 +386,7 @@ export interface AccountPayableRecord extends Record<string, string | number | b
   paidAmount: number;
   status: PayableStatus;
   ownerType: OwnerType;
+  account: string;
   createdBy: string;
   createdAt: string;
 }
@@ -436,11 +440,15 @@ export interface PersonalTaskInput {
   title: string;
   notes: string;
   dueDate: string;
+  assigneeId?: string;
+  priority?: typeof TASK_PRIORITIES[number];
 }
 
 export interface PersonalTaskRecord extends PersonalTaskInput {
   notifiedAt: string;
   id: string;
+  assigneeId: string;
+  priority: typeof TASK_PRIORITIES[number];
   completedAt: string;
   createdAt: string;
   updatedAt: string;

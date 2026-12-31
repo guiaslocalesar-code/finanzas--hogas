@@ -649,7 +649,7 @@ export async function validateMovementPayment(env: Env, rawMethod: unknown, rawC
   return { paymentMethod: isPaymentMethod(paymentMethod) ? paymentMethod : "", paymentCardId };
 }
 
-async function getCardBankPeriods(env: Env, period: string) {
+export async function getCardBankPeriods(env: Env, period: string) {
   const [state, storedCards] = await Promise.all([ledgerState(env), listCards(env)]);
   const cards = new Map(storedCards.map((card) => [card.cardId, card]));
   const periods = [...state.statements.values()].filter((row) => row.period === period).map((row) => {

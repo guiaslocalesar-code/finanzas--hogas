@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { commitMercadoPagoImport } from "./mercado-pago";
 import { classifyMercadoPagoInbox, importMercadoPagoAccountStatement, saveMercadoPagoReceipts, syncMercadoPagoInbox } from "./mercado-pago-inbox";
-import { createPersonalTask, updatePersonalTask } from "./finance-modules";
+import { createAccountPayable, createPersonalTask, payAccountPayable, updateAccountPayable, updatePersonalTask } from "./finance-modules";
 import type { PaymentAccountId } from "./payment-accounts";
 import { AppError, type AppErrorStep, type Env, type PersonalTaskInput, type PersonalTaskUpdate } from "./types";
 
@@ -54,6 +54,22 @@ export class MercadoPagoWriteCoordinator extends DurableObject<Env> {
   updateTask(ownerId: string, id: string, patch: PersonalTaskUpdate) {
     return this.serialize(() => updatePersonalTask(this.env, ownerId, id, patch));
   }
+
+  createPayable(input: Parameters<typeof createAccountPayable>[1]) {
+    return this.serialize(() => createAccountPayable(this.env, input));
+  }
+
+  updatePayable(id: string, input: Parameters<typeof updateAccountPayable>[2]) {
+    return this.serialize(() => updateAccountPayable(this.env, id, input));
+  }
+
+  payPayable(input: Parameters<typeof payAccountPayable>[1]) {
+    return this.serialize(() => payAccountPayable(this.env, input));
+  }
+}
+
+export function payableWriter(env: Env) {
+  return env.MERCADO_PAGO_WRITES.getByName(`payables:${env.SPREADSHEET_ID}`);
 }
 
 export function mercadoPagoWriter(env: Env) {

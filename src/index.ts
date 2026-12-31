@@ -14,7 +14,8 @@ import {
 import {
   listMercadoPagoInbox, mercadoPagoPreviewWithInbox, presentMercadoPagoInbox
 } from "./lib/mercado-pago-inbox";
-import { mercadoPagoWriter, mercadoPagoWriteResult } from "./lib/mercado-pago-writes";
+import { mercadoPagoWriter, mercadoPagoWriteResult, payableWriter } from "./lib/mercado-pago-writes";
+import { transactionCategories } from "./lib/categories";
 import { patchTask, saveTask, taskCreate, taskId, taskPatch } from "./lib/tasks";
 import { notificationApi } from "./lib/notification-api";
 import { deliverHouseholdPush, updateAvailableReports } from "./lib/notifications";
@@ -27,7 +28,6 @@ import {
 } from "./lib/card-ledger";
 import {
   bootstrapDefaultUsers,
-  createAccountPayable,
   createAppUser,
   createBusinessReimbursement,
   createCard,
@@ -56,13 +56,11 @@ import {
   listInstallments,
   listPersonalGoals,
   listPersonalTasks,
-  payAccountPayable,
   registerReimbursementPayment,
   summarizeBudgets,
   uploadCardStatementPdf,
   updateAppUser,
   updateBrandingSettings,
-  updateAccountPayable,
   updateBudget,
   updateBusinessReimbursement,
   updateCard,
@@ -325,7 +323,8 @@ app.get("/api/overview", async (c) => {
     transactions.then((items) => summarizeBudgets(env, items, month))
   ]);
   c.header("Cache-Control", "private, no-store");
-  return c.json({ transactions: movements, dashboard, assignees, accountsPayable, budgetSummary, paymentAccounts });
+  return c.json({ transactions: movements, categories: transactionCategories(movements),
+    dashboard, assignees, accountsPayable, budgetSummary, paymentAccounts });
 });
 
 app.get("/api/transactions", async (c) => {
@@ -903,7 +902,7 @@ app.post("/api/accounts-payable", async (c) => {
     return c.json({ error: 'Field "amount" must be a valid number greater than zero.' }, 400);
   }
 
-  const item = await createAccountPayable(c.env, { ...payload, amount });
+  const item = await mercadoPagoWriteResult(payableWriter(c.env).createPayable({ ...payload, amount }));
   return c.json(item, 201);
 });
 
@@ -915,7 +914,7 @@ app.patch("/api/accounts-payable/:id", async (c) => {
     return c.json({ error: "Invalid JSON body." }, 400);
   }
 
-  const item = await updateAccountPayable(c.env, id, payload);
+  const item = await mercadoPagoWriteResult(payableWriter(c.env).updatePayable(id, payload));
 
   if (!item) {
     return c.json({ error: "Account payable not found." }, 404);
@@ -938,13 +937,15 @@ app.post("/api/accounts-payable/pay", async (c) => {
     return c.json({ error: 'Fields "id" and positive "amount" are required.' }, 400);
   }
 
-  const item = await payAccountPayable(c.env, { id, amount });
+  const requestId = z.uuid().optional().safeParse(payload.requestId);
+  if (!requestId.success) return c.json({ error: "El identificador de pago no es válido." }, 400);
+  const payment = await mercadoPagoWriteResult(payableWriter(c.env).payPayable({ id, amount, requestId: requestId.data }));
 
-  if (!item) {
+  if (!payment) {
     return c.json({ error: "Account payable not found." }, 404);
   }
 
-  return c.json({ ok: true, item });
+  return c.json({ ok: true, ...payment });
 });
 
 app.get("/api/budgets/summary", async (c) => {
@@ -1239,6 +1240,14 @@ app.post("/api/settings/dot-token", (c) => {
   }
 
   return c.json({ token });
+});
+
+app.get("/api/settings/mcp-status", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const guard = requireSuperadmin(c);
+  if (guard) return guard;
+  const { checkAgentModules } = await import("./lib/agent");
+  return c.json(await checkAgentModules(c.req.url, c.env, c.get("sessionUser")));
 });
 
 app.patch("/api/settings/branding", async (c) => {

@@ -32,6 +32,7 @@ import {
   PERSONAL_GOAL_SHEET_NAME,
   PERSONAL_TASK_HEADERS,
   PERSONAL_TASK_SHEET_NAME,
+  TASK_PRIORITIES,
   type AppErrorStep,
   type AccountPayableRecord,
   type BudgetRecord,
@@ -1297,12 +1298,19 @@ export async function listAccountsPayable(env: Env): Promise<AccountPayableRecor
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
 }
 
+function readAccountsForWrite(env: Env) {
+  sheetSnapshotCache.delete(sheetCacheKey(env, ACCOUNTS_PAYABLE_SHEET_NAME));
+  return readModuleSheet(env, ACCOUNTS_PAYABLE_SHEET_NAME, ACCOUNTS_PAYABLE_HEADERS);
+}
+
 export async function createAccountPayable(env: Env, input: Record<string, unknown>): Promise<AccountPayableRecord> {
-  const snapshot = await readModuleSheet(env, ACCOUNTS_PAYABLE_SHEET_NAME, ACCOUNTS_PAYABLE_HEADERS);
-  const amount = numberValue(input.amount);
-  const paidAmount = numberValue(input.paidAmount);
+  const snapshot = await readAccountsForWrite(env);
+  const key = input.requestId ? await cardWriteKey(`account-payable:${input.requestId}`) : undefined;
+  const id = key ? "ap_" + key.id : generateId("ap");
+  const amount = roundCurrency(numberValue(input.amount));
+  const paidAmount = roundCurrency(numberValue(input.paidAmount));
   const record: AccountPayableRecord = {
-    id: generateId("ap"),
+    id,
     description: stringValue(input.description),
     amount,
     currency: normalizeCurrency(input.currency),
@@ -1310,11 +1318,24 @@ export async function createAccountPayable(env: Env, input: Record<string, unkno
     paidAmount,
     status: normalizePayableStatus(input.status, paidAmount, amount),
     ownerType: parseOwnerType(input.ownerType) ?? "Hogar",
+    account: stringValue(input.account),
     createdBy: stringValue(input.createdBy) || "worker",
     createdAt: new Date().toISOString()
   };
-
-  await appendRow(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, record);
+  if (!key) {
+    await appendRow(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, record);
+    return record;
+  }
+  const existing = findRowByKey(snapshot, "id", id);
+  if (existing) return rowToAccountPayable(snapshot.headers, existing.row);
+  try {
+    await appendUniqueCardRows(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, key, [record]);
+  } catch (error) {
+    const after = await readAccountsForWrite(env);
+    const saved = findRowByKey(after, "id", id);
+    if (saved) return rowToAccountPayable(after.headers, saved.row);
+    throw error;
+  }
   return record;
 }
 
@@ -1323,7 +1344,7 @@ export async function updateAccountPayable(
   id: string,
   input: Record<string, unknown>
 ): Promise<AccountPayableRecord | null> {
-  const snapshot = await readModuleSheet(env, ACCOUNTS_PAYABLE_SHEET_NAME, ACCOUNTS_PAYABLE_HEADERS);
+  const snapshot = await readAccountsForWrite(env);
   const match = findRowByKey(snapshot, "id", id);
 
   if (!match) {
@@ -1331,31 +1352,36 @@ export async function updateAccountPayable(
   }
 
   const current = rowToAccountPayable(snapshot.headers, match.row);
-  const amount = "amount" in input ? numberValue(input.amount) : current.amount;
-  const paidAmount = "paidAmount" in input ? numberValue(input.paidAmount) : current.paidAmount;
+  const amount = "amount" in input ? roundCurrency(numberValue(input.amount)) : current.amount;
+  const paidAmount = "paidAmount" in input ? roundCurrency(numberValue(input.paidAmount)) : current.paidAmount;
+  const currency = "currency" in input ? normalizeCurrency(input.currency) : current.currency;
+  const financialChange = "amount" in input || "paidAmount" in input || "currency" in input;
+  if (financialChange && (amount <= 0 || paidAmount < 0 || paidAmount > amount || (current.paidAmount > 0 && current.currency !== currency))) {
+    throw new AppError("validate", "El total no puede quedar por debajo de lo pagado ni cambiar de moneda después de un pago.", undefined, 409);
+  }
   const updated: AccountPayableRecord = {
     ...current,
     description: "description" in input ? stringValue(input.description) : current.description,
     amount,
-    currency: "currency" in input ? normalizeCurrency(input.currency) : current.currency,
+    currency,
     dueDate: "dueDate" in input ? stringValue(input.dueDate) : current.dueDate,
     paidAmount,
-    status: "status" in input
-      ? normalizePayableStatus(input.status, paidAmount, amount)
-      : normalizePayableStatus(current.status, paidAmount, amount),
+    status: normalizePayableStatus(input.status ?? (amount === current.amount && paidAmount === current.paidAmount ? current.status : undefined), paidAmount, amount),
     ownerType: "ownerType" in input ? parseOwnerType(input.ownerType) ?? current.ownerType : current.ownerType,
+    account: "account" in input ? stringValue(input.account) : current.account,
     createdBy: "createdBy" in input ? stringValue(input.createdBy) : current.createdBy
   };
 
-  await updateRow(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, match.index, updated);
+  await updateRow(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, match.index,
+    { ...updated, paymentReceipts: paymentReceipts(snapshot, match.row) }, "RAW");
   return updated;
 }
 
 export async function payAccountPayable(
   env: Env,
-  input: { id: string; amount: number }
-): Promise<AccountPayableRecord | null> {
-  const snapshot = await readModuleSheet(env, ACCOUNTS_PAYABLE_SHEET_NAME, ACCOUNTS_PAYABLE_HEADERS);
+  input: { id: string; amount?: number; requestId?: string; currency?: "ARS" | "USD"; date?: string }
+) {
+  const snapshot = await readAccountsForWrite(env);
   const match = findRowByKey(snapshot, "id", input.id);
 
   if (!match) {
@@ -1363,15 +1389,44 @@ export async function payAccountPayable(
   }
 
   const current = rowToAccountPayable(snapshot.headers, match.row);
-  const paidAmount = roundCurrency(current.paidAmount + Math.max(0, input.amount));
+  const receipts = JSON.parse(paymentReceipts(snapshot, match.row) || "[]") as
+    Array<{ id: string; requested: number | null; amount: number; date: string; currency: string; recordedAt: string }>;
+  if (input.currency && input.currency !== current.currency) {
+    throw new AppError("validate", "La moneda del pago debe coincidir con la del vencimiento.", undefined, 409);
+  }
+  const requested = input.amount === undefined ? null : roundCurrency(input.amount);
+  const receipt = input.requestId ? receipts.find(row => row.id === input.requestId) : undefined;
+  if (receipt) {
+    if (receipt.requested !== requested || receipt.date !== (input.date ?? "") || receipt.currency !== current.currency) {
+      throw new AppError("validate", "Ese ID de pago ya se usó con otros datos.", undefined, 409);
+    }
+    return { item: current, applied: false };
+  }
+  if (input.requestId && snapshot.rows.some(row => paymentReceipts(snapshot, row).includes(`"id":"${input.requestId}"`))) {
+    throw new AppError("validate", "Ese ID ya corresponde a un pago de otro vencimiento.", undefined, 409);
+  }
+  const outstanding = roundCurrency(current.amount - current.paidAmount);
+  const delta = requested ?? outstanding;
+  if (current.status === "PAID" || !Number.isFinite(delta) || delta <= 0 || delta > outstanding) {
+    throw new AppError("validate", "El vencimiento ya está pagado o el importe supera su saldo.", undefined, 409);
+  }
+  const paidAmount = roundCurrency(current.paidAmount + delta);
   const updated: AccountPayableRecord = {
     ...current,
     paidAmount,
     status: normalizePayableStatus(undefined, paidAmount, current.amount)
   };
 
-  await updateRow(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, match.index, updated);
-  return updated;
+  if (input.requestId) receipts.push({ id: input.requestId, requested, amount: delta, date: input.date ?? "",
+    currency: current.currency, recordedAt: new Date().toISOString() });
+  const savedReceipts = JSON.stringify(receipts);
+  if (savedReceipts.length > 49000) throw new AppError("validate", "El vencimiento llegó al límite de pagos registrados.", undefined, 409);
+  await updateRow(env, ACCOUNTS_PAYABLE_SHEET_NAME, snapshot.headers, match.index, { ...updated, paymentReceipts: savedReceipts }, "RAW");
+  return { item: updated, applied: true };
+}
+
+function paymentReceipts(snapshot: SheetSnapshot, row: string[]) {
+  return normalizeCell(row[snapshot.headers.indexOf("paymentReceipts")]);
 }
 
 export async function summarizeBudgets(
@@ -1705,7 +1760,9 @@ function personalTaskRows(snapshot: SheetSnapshot, ownerId: string, includeDelet
       dueTime: stringValue(values.dueTime), reminderMinutes: stringValue(values.reminderMinutes), notifiedAt: stringValue(values.notifiedAt),
       id: stringValue(values.id), title: stringValue(values.title), notes: stringValue(values.notes),
       dueDate: stringValue(values.dueDate), completedAt: stringValue(values.completedAt),
-      createdAt: stringValue(values.createdAt), updatedAt: stringValue(values.updatedAt)
+      createdAt: stringValue(values.createdAt), updatedAt: stringValue(values.updatedAt),
+      assigneeId: stringValue(values.assigneeId) || ownerId,
+      priority: TASK_PRIORITIES.find(value => value === values.priority) ?? "normal"
     };
     return [{ index, task, deleted: Boolean(values.deletedAt) }];
   });
@@ -1727,7 +1784,12 @@ export async function createPersonalTask(env: Env, ownerId: string, id: string, 
   if (existing) return { task: existing.task, created: false };
 
   const now = new Date().toISOString();
-  let task: PersonalTaskRecord = { ...input, id, createdAt: now, updatedAt: now, completedAt: "", notifiedAt: "" };
+  const assigneeId = input.assigneeId || ownerId;
+  if (assigneeId !== ownerId && !(await getAppUserById(env, assigneeId))?.active) {
+    throw new AppError("validate", "El responsable debe ser un usuario activo.", undefined, 400);
+  }
+  let task: PersonalTaskRecord = { ...input, assigneeId, priority: input.priority ?? "normal", id,
+    createdAt: now, updatedAt: now, completedAt: "", notifiedAt: "" };
   const sheetId = await getSheetIdByName(env, PERSONAL_TASK_SHEET_NAME);
   const key = await cardWriteKey(`personal-task:${ownerId}:${id}`);
   const marker = { metadataId: key.metadataId, metadataKey: "fh_personal_task", metadataValue: key.id, visibility: "PROJECT" };
@@ -1764,6 +1826,13 @@ export async function updatePersonalTask(env: Env, ownerId: string, id: string, 
   if (!match) return null;
 
   const { completed, deleted, acknowledge, ...fields } = patch;
+  if (fields.assigneeId !== undefined) {
+    fields.assigneeId ||= ownerId;
+    if (fields.assigneeId !== ownerId && fields.assigneeId !== match.task.assigneeId &&
+        !(await getAppUserById(env, fields.assigneeId))?.active) {
+      throw new AppError("validate", "El responsable debe ser un usuario activo.", undefined, 400);
+    }
+  }
   const now = new Date().toISOString();
   const completedAt = completed === undefined ? match.task.completedAt : completed ? match.task.completedAt || now : "";
   const merged = { ...match.task, ...fields };
@@ -1776,7 +1845,8 @@ export async function updatePersonalTask(env: Env, ownerId: string, id: string, 
   }
   const rescheduled = scheduled !== reminderAt(match.task) || Boolean(match.task.completedAt && !completedAt);
   const notifiedAt = rescheduled ? "" : acknowledge ? match.task.notifiedAt || now : match.task.notifiedAt;
-  const changes = deleted ? { title: "", notes: "", dueDate: "", dueTime: "", reminderMinutes: "", notifiedAt: "", deletedAt: now } :
+  const changes = deleted ? { title: "", notes: "", dueDate: "", dueTime: "", reminderMinutes: "", notifiedAt: "",
+    assigneeId: "", priority: "normal" as const, deletedAt: now } :
     { ...fields, dueTime: merged.dueTime, reminderMinutes: merged.reminderMinutes, completedAt, notifiedAt };
   if (!deleted && Object.entries(changes).every(([field, value]) => match.task[field as keyof PersonalTaskRecord] === value)) return match.task;
 
@@ -2456,14 +2526,15 @@ async function updateRow(
   sheetName: string,
   headers: string[],
   rowIndex: number,
-  record: Record<string, string | number | boolean>
+  record: Record<string, string | number | boolean>,
+  valueInputOption: "RAW" | "USER_ENTERED" = "USER_ENTERED"
 ): Promise<void> {
   const rowNumber = rowIndex + 2;
   const endColumn = columnNumberToLetter(headers.length);
 
   await sheetsRequest(
     env,
-    `/values/${encodeURIComponent(`${sheetName}!A${rowNumber}:${endColumn}${rowNumber}`)}?valueInputOption=USER_ENTERED`,
+    `/values/${encodeURIComponent(`${sheetName}!A${rowNumber}:${endColumn}${rowNumber}`)}?valueInputOption=${valueInputOption}`,
     "sheet-write",
     {
       method: "PUT",
@@ -3109,7 +3180,7 @@ function rowToBusinessReimbursement(headers: string[], row: string[]): BusinessR
 }
 
 function rowToAccountPayable(headers: string[], row: string[]): AccountPayableRecord {
-  const record = rowToObject(headers, row);
+  const { paymentReceipts: _receipts, ...record } = rowToObject(headers, row);
   const amount = numberValue(record.amount);
   const paidAmount = numberValue(record.paidAmount);
   return {
@@ -3122,6 +3193,7 @@ function rowToAccountPayable(headers: string[], row: string[]): AccountPayableRe
     paidAmount,
     status: normalizePayableStatus(record.status, paidAmount, amount),
     ownerType: parseOwnerType(record.ownerType) ?? "Hogar",
+    account: stringValue(record.account),
     createdBy: stringValue(record.createdBy),
     createdAt: stringValue(record.createdAt)
   };

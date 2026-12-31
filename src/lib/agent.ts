@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { getAppUserById, listActiveAssignees, listPersonalTasks, saveBudgetTargets, summarizeBudgets } from "./finance-modules";
 import { createAgentTransaction, listMercadoPagoTransfers, listTransactions, updateAgentTransactionAudited, updateTransaction } from "./sheets";
-import { AppError, PAYMENT_METHODS, type Env, type SessionUser } from "./types";
+import { AppError, PAYMENT_METHODS, type Env, type PersonalTaskRecord, type SessionUser } from "./types";
 import { registerCardTools } from "./card-agent";
 import { validateMovementPayment } from "./card-ledger";
 import {
@@ -20,6 +20,8 @@ import { taskZone } from "./task-schedule";
 import { patchTask, saveTask, taskFields, taskId } from "./tasks";
 import { noticeAction, noticeKey, refreshNotices, updateNotice, validNoticeGroups } from "./notifications";
 import { taskNoticeId } from "./notification-sources";
+import { transactionCategories } from "./categories";
+import { registerPayableTools } from "./payable-agent";
 
 const mercadoPagoAccountField = z.enum(["mp-leandro", "mp-johana"]).describe("mp-leandro para Leandro Mercado. mp-johana para Johana Zamudio.");
 const mercadoPagoPage = {
@@ -28,6 +30,9 @@ const mercadoPagoPage = {
 };
 const writeAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
 const financeMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).describe("Mes en formato AAAA-MM.");
+const describeTask = (task: PersonalTaskRecord) => ({
+  ...task, estado: task.completedAt ? "completada" : "pendiente", responsableId: task.assigneeId, prioridad: task.priority
+});
 
 const paymentFields = {
   medioPago: z.enum(["", ...PAYMENT_METHODS]).optional().describe("Completalo si está confirmado. Una compra con tarjeta no confirma el pago del resumen."),
@@ -62,12 +67,23 @@ export async function handleAgentRequest(request: Request, env: Env, user?: Sess
   registerCardTools(server, { ...env, cardAuditActor: "mcp:dot" });
   registerMercadoPagoTools(server, env);
   registerBudgetTools(server, env);
+  registerPayableTools(server, { ...env, cardAuditActor: "mcp:dot" });
   if (user) registerTaskTools(server, env, user);
 
   server.registerTool("listar_personas", {
     description: "Lista las personas activas y sus IDs para asignar movimientos del hogar.",
     annotations: { readOnlyHint: true }
   }, async () => result({ personas: await listActiveAssignees(env) }));
+
+  server.registerTool("listar_categorias", {
+    description: "Consulta las categorías reales que ofrece la app por tipo, incluidas las que ya se usaron en movimientos.",
+    inputSchema: { tipo: z.enum(["income", "expense"]).optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  }, async ({ tipo }) => {
+    const categories = transactionCategories(await listTransactions(env));
+    return result({ ...(tipo === "expense" ? {} : { ingresos: categories.income }),
+      ...(tipo === "income" ? {} : { gastos: categories.expense }) });
+  });
 
   server.registerTool("consultar_movimientos", {
     description: "Consulta ingresos y gastos en pesos de un mes, con filtros y paginación.",
@@ -140,17 +156,19 @@ export async function handleAgentRequest(request: Request, env: Env, user?: Sess
       solicitudId: z.string().trim().min(8).max(128), movimientoId: z.string().trim().min(1).max(128),
       monto: z.number().finite().min(0.01).max(1e12).optional(),
       fecha: z.iso.date().optional(), categoria: z.string().trim().min(1).max(100).optional(),
+      vencimiento: taskFields.dueDate.optional().describe("Fecha de vencimiento o cadena vacía para quitarla."),
       ...paymentFields
     }, annotations: writeAction
-  }, async ({ solicitudId, movimientoId, monto, fecha, categoria, medioPago, tarjetaId }) => {
+  }, async ({ solicitudId, movimientoId, monto, fecha, categoria, vencimiento, medioPago, tarjetaId }) => {
     const patch = { id: movimientoId, ...(monto !== undefined ? { amount: Math.round(monto * 100) / 100 } : {}),
       ...(fecha !== undefined ? { date: fecha } : {}), ...(categoria !== undefined ? { category: categoria } : {}),
+      ...(vencimiento !== undefined ? { dueDate: vencimiento } : {}),
       ...await validateMovementPayment(env,medioPago,tarjetaId) };
     if (Object.keys(patch).length === 1) throw new Error("Ingresá el importe, la fecha, la categoría o el medio de pago que querés corregir.");
     const updated = await updateAgentTransactionAudited(env, patch, solicitudId);
     if (!updated) throw new Error("No encontré ese movimiento.");
     const { movement, auditId, applied } = updated;
-    return result({ id: movement.id, monto: movement.amount, fecha: movement.date, categoria: movement.category,
+    return result({ id: movement.id, monto: movement.amount, fecha: movement.date, categoria: movement.category, vencimiento: movement.dueDate,
       medioPago: movement.paymentMethod, tarjetaId: movement.paymentCardId, auditId, aplicado: applied });
   });
 
@@ -164,6 +182,37 @@ export async function handleAgentRequest(request: Request, env: Env, user?: Sess
   } finally {
     await server.close();
   }
+}
+
+export async function checkAgentModules(url: string, env: Env, user: SessionUser) {
+  const rpc = async (method: string, params: Record<string, unknown>) => {
+    const reply = await handleAgentRequest(new Request(new URL("/mcp/cabeza", url), {
+      method: "POST", headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+    }), env, user);
+    const result = await reply.json() as { result?: { serverInfo?: { name: string }; tools?: { name: string }[]; isError?: boolean } };
+    return reply.ok ? result.result : undefined;
+  };
+  const handshake = await rpc("initialize", {
+    protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "finanzas-hogar-diagnostico", version: "1" }
+  });
+  const catalog = await rpc("tools/list", {});
+  const names = new Set(catalog?.tools?.map(tool => tool.name));
+  const expected = ["listar_tareas", "crear_tarea", "actualizar_tarea", "consultar_vencimientos", "crear_vencimiento",
+    "actualizar_vencimiento", "registrar_pago_vencimiento", "listar_categorias", "clasificar_bandeja_mercado_pago"];
+  const reads = [
+    { name: "listar_tareas", arguments: { limite: 1 } },
+    { name: "consultar_vencimientos", arguments: { origen: "cuenta", limite: 1 } },
+    { name: "listar_categorias", arguments: {} }
+  ];
+  const checks = await Promise.allSettled(reads.map(read => rpc("tools/call", read)));
+  const consultas = Object.fromEntries(reads.map(({ name }, index) => {
+    const check = checks[index];
+    return [name, check.status === "fulfilled" && Boolean(check.value && !check.value.isError)];
+  }));
+  const faltantes = expected.filter(name => !names.has(name));
+  return { ok: Boolean(handshake?.serverInfo) && faltantes.length === 0 && Object.values(consultas).every(Boolean),
+    herramientas: expected.filter(name => names.has(name)), faltantes, consultas };
 }
 
 function registerTaskTools(server: McpServer, env: Env, user: SessionUser) {
@@ -239,18 +288,25 @@ function registerTaskTools(server: McpServer, env: Env, user: SessionUser) {
   });
 
   server.registerTool("listar_tareas", {
-    description: "Consulta la lista de seguimiento del usuario conectado, con fecha, notas y estado.",
+    description: "Consulta tareas de tu lista privada por ID, responsable, prioridad o estado. El ID permite editar, reprogramar, completar y reabrir.",
     inputSchema: {
-      estado: z.enum(["pendientes", "completadas", "todas"]).default("pendientes"),
+      estado: z.enum(["pendientes", "completadas", "todas"]).optional(),
+      tareaId: taskId.optional(),
+      responsableId: taskFields.assigneeId.min(1).optional(),
+      prioridad: taskFields.priority.optional(),
       pagina: z.number().int().min(1).max(1000).default(1),
       limite: z.number().int().min(1).max(100).default(25)
     },
     annotations: { readOnlyHint: true }
-  }, async ({ estado, pagina, limite }) => {
+  }, async ({ estado, tareaId, responsableId, prioridad, pagina, limite }) => {
     const tasks = await listPersonalTasks(env, userId);
-    const filtered = tasks.filter((task) => estado === "todas" || Boolean(task.completedAt) === (estado === "completadas"));
+    const state = estado ?? (tareaId ? "todas" : "pendientes");
+    const filtered = tasks.filter((task) =>
+      (state === "todas" || Boolean(task.completedAt) === (state === "completadas")) &&
+      (!tareaId || task.id === tareaId) && (!responsableId || task.assigneeId === responsableId) && (!prioridad || task.priority === prioridad));
     const start = (pagina - 1) * limite;
-    return result({ cantidad: filtered.length, pagina, hayMas: start + limite < filtered.length, zona: taskZone, tareas: filtered.slice(start, start + limite) });
+    return result({ cantidad: filtered.length, pagina, hayMas: start + limite < filtered.length, zona: taskZone,
+      tareas: filtered.slice(start, start + limite).map(describeTask) });
   });
 
   server.registerTool("crear_tarea", {
@@ -258,33 +314,38 @@ function registerTaskTools(server: McpServer, env: Env, user: SessionUser) {
     inputSchema: {
       solicitudId: taskId, titulo: taskFields.title,
       notas: taskFields.notes.default(""), fechaLimite: taskFields.dueDate.default(""),
-      hora: taskFields.dueTime.default(""), minutosAntes: z.literal([0,5,10,15,30,60,1440]).optional()
+      hora: taskFields.dueTime.default(""), minutosAntes: z.literal([0,5,10,15,30,60,1440]).optional(),
+      responsableId: taskFields.assigneeId.optional().describe("Usuario activo de listar_personas. Por defecto es tu usuario."),
+      prioridad: taskFields.priority.optional()
     },
     annotations: writeAction
-  }, async ({ solicitudId, titulo, notas, fechaLimite, hora, minutosAntes }) => {
+  }, async ({ solicitudId, titulo, notas, fechaLimite, hora, minutosAntes, responsableId, prioridad }) => {
     const { task, created } = await saveTask(env, userId, solicitudId, { title: titulo, notes: notas, dueDate: fechaLimite,
-      dueTime: hora, reminderMinutes: String(minutosAntes ?? "") });
-    return result({ tarea: task, creada: created });
+      dueTime: hora, reminderMinutes: String(minutosAntes ?? ""), assigneeId: responsableId, priority: prioridad });
+    return result({ tarea: describeTask(task), creada: created });
   });
 
   server.registerTool("actualizar_tarea", {
-    description: "Edita una tarea o la marca como completada o pendiente. Buscá su ID con listar_tareas. Hora argentina HH:mm. Usá una cadena vacía para quitar fecha, hora o notas y -1 para desactivar el aviso.",
+    description: "Edita o reprograma una tarea por ID. Completada=true la termina y false la reabre. Usá hora argentina HH:mm, cadena vacía para quitar fecha, hora o notas y -1 para desactivar el aviso.",
     inputSchema: {
       tareaId: taskId, titulo: taskFields.title.optional(), notas: taskFields.notes.optional(),
       fechaLimite: taskFields.dueDate.optional(), hora: taskFields.dueTime.optional(),
-      minutosAntes: z.literal([-1,0,5,10,15,30,60,1440]).optional(), completada: z.boolean().optional()
+      minutosAntes: z.literal([-1,0,5,10,15,30,60,1440]).optional(), completada: z.boolean().optional(),
+      responsableId: taskFields.assigneeId.optional().describe("ID de listar_personas. Cadena vacía vuelve a asignar al titular."),
+      prioridad: taskFields.priority.optional()
     },
     annotations: writeAction
-  }, async ({ tareaId, titulo, notas, fechaLimite, hora, minutosAntes, completada }) => {
-    if ([titulo, notas, fechaLimite, hora, minutosAntes, completada].every((value) => value === undefined)) throw new Error("Indicá un cambio para la tarea.");
+  }, async ({ tareaId, titulo, notas, fechaLimite, hora, minutosAntes, completada, responsableId, prioridad }) => {
+    if ([titulo, notas, fechaLimite, hora, minutosAntes, completada, responsableId, prioridad].every((value) => value === undefined)) throw new Error("Indicá un cambio para la tarea.");
     const task = await patchTask(env, userId, tareaId, {
       ...(hora === undefined ? {} : { dueTime: hora }),
       ...(minutosAntes === undefined ? {} : { reminderMinutes: minutosAntes === -1 ? "" : String(minutosAntes) }),
       ...(titulo === undefined ? {} : { title: titulo }), ...(notas === undefined ? {} : { notes: notas }),
-      ...(fechaLimite === undefined ? {} : { dueDate: fechaLimite }), ...(completada === undefined ? {} : { completed: completada })
+      ...(fechaLimite === undefined ? {} : { dueDate: fechaLimite }), ...(completada === undefined ? {} : { completed: completada }),
+      ...(responsableId === undefined ? {} : { assigneeId: responsableId }), ...(prioridad === undefined ? {} : { priority: prioridad })
     });
     if (!task) throw new Error("No encontré esa tarea en tu lista.");
-    return result({ tarea: task });
+    return result({ tarea: describeTask(task) });
   });
 }
 
@@ -372,7 +433,7 @@ function registerMercadoPagoTools(server: McpServer, env: Env) {
   }, async ({ comprobantes }) => result(await mercadoPagoWriteResult(mercadoPagoWriter(env).saveReceipts(comprobantes))));
 
   server.registerTool("clasificar_bandeja_mercado_pago", {
-    description: "Aplica solo decisiones indicadas por el usuario a IDs devueltos por revisar_bandeja_mercado_pago. Hogar registra pagos como gastos. Para una transferencia, usá registrarComo:gasto solo si el usuario confirmó que fue un gasto de casa como el pago de un sueldo. Usá concepto para indicar el destino y categoria para los informes. Aparte y descartar dejan constancia sin sumar un gasto. Si hay un posible duplicado, usá confirmarDistinto solo después de que el usuario confirme que son operaciones diferentes.",
+    description: "Clasifica IDs de la bandeja por indicación del usuario. Para mover plata a efectivo o entre cuentas propias, usá transferencia_interna con destinoInterno: {tipo:efectivo} o {tipo:cuenta_propia,cuenta:alias}. Esas transferencias van al registro neutral. Hogar con registrarComo:gasto requiere confirmar que fue un gasto real. Aparte y descartar dejan constancia. Si hay un posible duplicado, usá confirmarDistinto solo con confirmación.",
     inputSchema: { seleccion: mercadoPagoInboxSelection },
     annotations: writeAction
   }, async ({ seleccion }) => result(await mercadoPagoWriteResult(mercadoPagoWriter(env).classify(seleccion))));

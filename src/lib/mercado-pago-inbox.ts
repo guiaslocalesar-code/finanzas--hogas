@@ -10,18 +10,26 @@ import {
 import { AppError, type CreateTransactionInput, type Env } from "./types";
 
 const mpId = z.string().regex(/^mp-[a-f0-9]{64}$/);
-export const mercadoPagoClassification = z.enum(["hogar", "aparte", "descartar"]);
+export const mercadoPagoClassification = z.enum(["hogar", "aparte", "descartar", "transferencia_interna"]);
+const internalDestination = z.discriminatedUnion("tipo", [
+  z.strictObject({ tipo: z.literal("efectivo") }),
+  z.strictObject({ tipo: z.literal("cuenta_propia"), cuenta: z.string().trim().min(1).max(120) })
+]);
 const decisionFields = {
   clasificacion: mercadoPagoClassification,
   concepto: z.string().trim().min(1).max(160).optional(),
   categoria: z.string().trim().min(1).max(70).optional(),
-  registrarComo: z.enum(["gasto", "transferencia"]).optional()
+  registrarComo: z.enum(["gasto", "transferencia"]).optional(),
+  destinoInterno: internalDestination.optional()
 };
 export const mercadoPagoInboxSelection = z.array(z.object({
   id: mpId,
   ...decisionFields,
   confirmarDistinto: z.boolean().optional()
-})).min(1).max(50);
+}).refine(row => row.clasificacion === "transferencia_interna"
+  ? Boolean(row.destinoInterno) && row.registrarComo !== "gasto" && !row.categoria
+  : !row.destinoInterno,
+  { message: "Indicá un destino interno sin categoría de gasto, solo para transferencia interna." })).min(1).max(50);
 
 const savedDecision = z.object(decisionFields);
 const reportText = z.string().min(1).max(200);
@@ -326,12 +334,23 @@ export async function classifyMercadoPagoInbox(env: Env, selection: z.infer<type
     for (const { id, confirmarDistinto, ...choice } of selection) {
       const row = byId.get(id);
       if (!row) throw new AppError("validate", "No encontré una de las operaciones en la bandeja.", undefined, 404);
+      const internal = choice.clasificacion === "transferencia_interna";
+      if (internal && (row.kind !== "transfer" || !choice.destinoInterno)) {
+        throw new AppError("validate", "Elegí una transferencia con destino a efectivo o a una cuenta propia confirmada.", undefined, 400);
+      }
+      if (internal && choice.destinoInterno?.tipo === "cuenta_propia" &&
+          choice.destinoInterno.cuenta.toLowerCase() === row.paymentAccountId) {
+        throw new AppError("validate", "La cuenta de destino debe ser distinta de la de origen.", undefined, 400);
+      }
+      if (internal && existingExpenses.has(row.financialId)) {
+        throw new AppError("validate", "Esta operación ya figura como egreso. Revisá ese movimiento antes de clasificarla como interna.", undefined, 409);
+      }
       if (row.kind === "payment" && choice.registrarComo === "transferencia") {
         throw new AppError("validate", "Este registro figura como pago. Elegí si corresponde a hogar, aparte o descartar.", undefined, 400);
       }
       const decision = savedDecision.parse({
         ...choice,
-        registrarComo: choice.clasificacion === "hogar"
+        registrarComo: internal ? "transferencia" : choice.clasificacion === "hogar"
           ? choice.registrarComo ?? (row.kind === "transfer" ? "transferencia" : "gasto")
           : undefined
       });
@@ -343,7 +362,10 @@ export async function classifyMercadoPagoInbox(env: Env, selection: z.infer<type
         continue;
       }
 
-      const title = decision.concepto || row.receipt?.concepto || row.receipt?.destinatario || row.statement?.description || row.detail || row.title;
+      const destination = decision.destinoInterno;
+      const internalTitle = destination?.tipo === "efectivo" ? "Retiro a efectivo"
+        : destination ? `Transferencia a ${destination.cuenta}` : "";
+      const title = decision.concepto || internalTitle || row.receipt?.concepto || row.receipt?.destinatario || row.statement?.description || row.detail || row.title;
       const isExpense = decision.clasificacion === "hogar" && decision.registrarComo === "gasto";
       if (isExpense && !existingExpenses.has(row.financialId)) {
         const key = comparableMercadoPagoKey({ date: row.date, amount: row.amount, type: "expense" });
@@ -361,7 +383,7 @@ export async function classifyMercadoPagoInbox(env: Env, selection: z.infer<type
         });
         existingExpenses.add(row.financialId);
       }
-      if (decision.clasificacion === "hogar" && decision.registrarComo === "transferencia") {
+      if (internal || decision.clasificacion === "hogar" && decision.registrarComo === "transferencia") {
         transfers.push({
           id: row.financialId, paymentAccountId: row.paymentAccountId, sourceId: row.sourceId,
           date: row.date, amount: row.amount, title
