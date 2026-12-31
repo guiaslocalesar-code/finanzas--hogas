@@ -2,12 +2,13 @@
 name = "afinanzas-hogar-worker"
 main = "src/index.ts"
 compatibility_date = "2026-04-08"
+compatibility_flags = ["nodejs_compat"]
 minify = true
 keep_vars = true
 
 [triggers]
 # 06:00 y 07:00 en Argentina. Cloudflare usa UTC.
-crons = ["0 9,10 * * *"]
+crons = ["0 9,10 * * *", "*/5 * * * *"]
 
 [[kv_namespaces]]
 binding = "OAUTH_KV"
@@ -20,6 +21,14 @@ class_name = "MercadoPagoWriteCoordinator"
 [[migrations]]
 tag = "mercado-pago-writes-v1"
 new_sqlite_classes = ["MercadoPagoWriteCoordinator"]
+
+[[durable_objects.bindings]]
+name = "HOUSEHOLD_NOTIFICATIONS"
+class_name = "HouseholdNotifications"
+
+[[migrations]]
+tag = "notificaciones-hogar-v1"
+new_sqlite_classes = ["HouseholdNotifications"]
 
 [assets]
 directory = "./src/static"

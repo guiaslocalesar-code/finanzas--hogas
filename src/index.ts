@@ -16,7 +16,10 @@ import {
 } from "./lib/mercado-pago-inbox";
 import { mercadoPagoWriter, mercadoPagoWriteResult } from "./lib/mercado-pago-writes";
 import { patchTask, saveTask, taskCreate, taskId, taskPatch } from "./lib/tasks";
+import { notificationApi } from "./lib/notification-api";
+import { deliverHouseholdPush, updateAvailableReports } from "./lib/notifications";
 export { MercadoPagoWriteCoordinator } from "./lib/mercado-pago-writes";
+export { HouseholdNotifications } from "./lib/notifications";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
@@ -114,7 +117,8 @@ app.get("/", async (c) => {
 });
 
 app.on("GET", [
-  "/finanzas.css", "/finanzas.js", "/mercado-pago.js", "/tarjetas.js", "/tarjetas.css", "/tareas.js", "/brand-pedidosya.jpg", "/brand-uber.jpg",
+  "/finanzas.css", "/finanzas.js", "/mercado-pago.js", "/tarjetas.js", "/tarjetas.css", "/tareas.js",
+  "/avisos.js", "/avisos.css", "/notificaciones-sw.js", "/brand-pedidosya.jpg", "/brand-uber.jpg",
   "/card-logos/bna.png", "/card-logos/santander.jpg", "/card-logos/naranja-x.png", "/card-logos/mercado-pago.jpg", "/card-logos/visa.png"
 ], (c) => c.env.ASSETS.fetch(c.req.raw));
 
@@ -159,7 +163,7 @@ app.post("/mcp", async (c) => {
   const { handleAgentRequest } = await import("./lib/agent");
   const owner = c.env.DOT_TASK_USER_ID?.trim();
   const member = owner ? await getAppUserById(c.env, owner) : null;
-  return handleAgentRequest(c.req.raw, c.env, member?.active && member.role === "superadmin" ? member.userId : undefined);
+  return handleAgentRequest(c.req.raw, c.env, member?.active && member.role === "superadmin" ? member : undefined);
 });
 
 app.on(["GET", "DELETE"], "/mcp", (c) => {
@@ -287,6 +291,8 @@ app.use("/api/*", async (c, next) => {
   c.set("sessionUser", sessionUser);
   await next();
 });
+
+app.route("/api/notifications", notificationApi);
 
 app.use("/debug/*", async (c, next) => {
   const sessionUser = await readSessionUser(c);
@@ -1295,6 +1301,11 @@ export { app };
 export default {
   fetch: app.fetch,
   async scheduled(controller: ScheduledController, env: Env) {
+    if (controller.cron === "*/5 * * * *") {
+      await deliverHouseholdPush(env);
+      return;
+    }
+    await updateAvailableReports(env, new Date(controller.scheduledTime));
     const { cuentas } = await mercadoPagoWriteResult(mercadoPagoWriter(env).sync(undefined, controller.scheduledTime));
     for (const account of cuentas) {
       if (account.error || account.reportesNoLeidos?.length || account.retiros?.error || account.retiros?.reportesNoLeidos) {

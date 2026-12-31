@@ -64,6 +64,7 @@
     @media(max-width:480px){.bottom-nav{border-radius:18px 18px 0 0}.tx-filters{width:100%}.tx-filters .fsel{min-height:40px}}
   </style>
   <link rel="stylesheet" href="/finanzas.css?v=9">
+  <link rel="stylesheet" href="/avisos.css?v=1">
   <link rel="stylesheet" href="/tarjetas.css?v=5">
 </head>
 <body>
@@ -95,7 +96,7 @@
       <button class="logo" type="button" onclick="openPanel('summaryPanel')"><span class="logo-mark" id="appLogoMark"><svg class="ui-icon" aria-hidden="true"><use href="#fh-home"></use></svg></span><img id="appLogoImage" hidden alt=""><span id="appTitleText">Finanzas Hogar</span></button>
       <div class="header-r">
         <button class="btn-icon" type="button" id="themeTgl" aria-label="Cambiar tema"></button>
-        <button class="btn-icon" type="button" onclick="openPanel('duePanel')" aria-label="Ir a vencimientos"><svg class="ui-icon" aria-hidden="true"><use href="#fh-bell"></use></svg></button>
+        <button class="btn-icon notice-bell" type="button" data-open-notices aria-label="Notificaciones" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#fh-bell"></use></svg><span class="notice-badge" hidden></span></button>
       </div>
     </header>
     <nav class="bottom-nav" aria-label="Navegación móvil">
@@ -121,6 +122,7 @@
     <div class="page-header">
       <div><h1 id="pageTitle">Inicio</h1><p id="pageSubtitle" hidden></p></div>
       <div class="page-actions">
+        <button class="btn-icon notice-bell notice-bell-desktop" type="button" data-open-notices aria-label="Notificaciones" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#fh-bell"></use></svg><span class="notice-badge" hidden></span></button>
         <div class="month-nav" id="periodControl">
           <button class="btn-icon" type="button" onclick="chMonth(-1)" aria-label="Mes anterior"><svg class="ui-icon" aria-hidden="true"><use href="#fh-left"></use></svg></button>
           <label class="period-picker"><span class="month-lbl" id="mLbl"></span><input class="period-input" id="historyMonth" type="month" aria-label="Elegir mes" onchange="goToHistoryMonth(this.value)"></label>
@@ -366,7 +368,7 @@
             <details class="task-connect">
               <summary>Cómo recibir avisos con Cabeza</summary>
               <p>Conectá Finanzas Hogar en el chat de Cabeza. Después, copiale este pedido y comprobá que confirme la programación.</p>
-              <p id="taskPrompt">Programá una revisión de Finanzas Hogar cada 5 minutos. Consultá consultar_recordatorios. Si hay avisos listos, notificame una sola vez por cada uno y usá confirmar_recordatorio después de enviarlo. Si no hay avisos, guardá silencio. Si no podés programarlo, decímelo.</p>
+              <p id="taskPrompt">Programá una revisión de Finanzas Hogar cada 5 minutos. Consultá consultar_recordatorios con un entregaId UUID por revisión y usá el mismo UUID si reintentás. Avisame solo los que estén listos, deduplicando por claveEntrega. Después de enviar cada aviso, llamá a confirmar_recordatorio con su avisoId y entregaId. Si no hay avisos, guardá silencio. Si no podés programarlo, decímelo.</p>
               <button type="button" id="taskCopy">Copiar pedido</button>
             </details>
           </section>
@@ -1235,7 +1237,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
     async function handleLogoFileSelection(event){var input=event&&event.target?event.target:byId("settingsLogoFile"),statusBox=byId("settingsStatus");if(!input||!input.files||!input.files[0])return;try{if(statusBox){statusBox.className="inline-status warn";statusBox.textContent="Preparando logo para guardar..."}var optimized=await resizeLogoFile(input.files[0]);setVal("settingsLogoUrl",optimized);applyBranding({appName:byId("settingsAppName").value||appBranding.appName,logoUrl:optimized});if(statusBox){statusBox.className="inline-status ok";statusBox.textContent="Logo listo para guardar."}}catch(error){console.warn("handleLogoFileSelection",error);if(statusBox){statusBox.className="inline-status error";statusBox.textContent="No se pudo preparar el logo. "+(error&&error.message?error.message:"Intentá con otra imagen.")}toast(error&&error.message?error.message:"No se pudo preparar el logo")}}
     async function submitLogin(){var username=byId("loginUsername").value.trim(),password=byId("loginPassword").value;if(!username||!password){setAuthStatus("Ingresá usuario y password.","error");return}setButtonState("loginBtn",{disabled:true,text:"Entrando..."});try{var session=await _baseRequestJson("/api/auth/login",{method:"POST",credentials:"same-origin",body:JSON.stringify({username:username,password:password})});setVal("loginPassword","");await loadAll(Object.assign({authenticated:true},session))}catch(error){console.warn("submitLogin",error);setAuthStatus("No se pudo iniciar sesión. "+error.message,"error")}finally{setButtonState("loginBtn",{disabled:false,text:"Entrar"})}}
     async function submitBootstrap(){var leandroPassword=byId("bootstrapLeandroPassword").value,johanaPassword=byId("bootstrapJohanaPassword").value;if(!leandroPassword||!johanaPassword){setAuthStatus("Definí ambas claves iniciales.","error");return}setButtonState("bootstrapBtn",{disabled:true,text:"Creando usuarios..."});try{var payload=await _baseRequestJson("/api/auth/bootstrap",{method:"POST",credentials:"same-origin",body:JSON.stringify({leandroPassword:leandroPassword,johanaPassword:johanaPassword,leandroDisplayName:"Leandro",johanaDisplayName:"Johana"})});setVal("bootstrapLeandroPassword","");setVal("bootstrapJohanaPassword","");await loadAll({authenticated:true,needsBootstrap:false,user:payload.user,branding:payload.branding})}catch(error){console.warn("submitBootstrap",error);setAuthStatus("No se pudo hacer el bootstrap. "+error.message,"error")}finally{setButtonState("bootstrapBtn",{disabled:false,text:"Crear usuarios iniciales"})}}
-    async function logoutSession(){try{if(currentUser)sessionStorage.removeItem(deviceUnlockSessionKey(currentUser.userId));await _baseRequestJson("/api/auth/logout",{method:"POST",credentials:"same-origin"})}catch(error){console.warn("logoutSession",error)}quickUnlockState.pending=false;handleAuthRequired("Sesión cerrada.");resetSettingsUserForm()}
+    async function logoutSession(){try{await window.householdNotices?.disablePush()}catch(error){console.warn("noticePushLogout",error)}try{if(currentUser)sessionStorage.removeItem(deviceUnlockSessionKey(currentUser.userId));await _baseRequestJson("/api/auth/logout",{method:"POST",credentials:"same-origin"})}catch(error){console.warn("logoutSession",error)}quickUnlockState.pending=false;handleAuthRequired("Sesión cerrada.");window.householdNotices?.sessionChanged();resetSettingsUserForm()}
 
 
     async function loadAll(session){
@@ -1244,6 +1246,7 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
         session=session||await _baseRequestJson("/api/auth/session",{credentials:"same-origin"});
         var previousUserId=currentUser&&currentUser.userId;
         applyAuthSession(session);
+        window.householdNotices?.sessionChanged();
         if(!session.authenticated||quickUnlockState.pending)return;
         if(previousUserId!==currentUser.userId){clearPersonalGoals();resetFinanceView();openPanel("summaryPanel")}
         await loadOverview();
@@ -1315,9 +1318,47 @@ function byId(id){return document.getElementById(id)} function qsa(sel){return A
       </div>
     </div>
   </dialog>
+  <dialog class="finance-drawer notice-drawer" id="noticesDrawer" aria-labelledby="noticesTitle">
+    <div class="notice-shell">
+      <header class="notice-header">
+        <span class="row-icon"><svg class="ui-icon" aria-hidden="true"><use href="#fh-bell"></use></svg></span>
+        <div><h2 id="noticesTitle">Notificaciones</h2><p id="noticesSummary">Tus avisos de Finanzas Hogar</p></div>
+        <button type="button" class="btn-icon" id="closeNotices" aria-label="Cerrar notificaciones">×</button>
+      </header>
+      <div class="notice-body">
+        <details class="notice-preferences">
+          <summary>Preferencias</summary>
+          <form id="noticePreferences">
+            <fieldset><legend>Qué querés recibir</legend><div id="noticeGroupPrefs" class="notice-group-options"></div></fieldset>
+            <div class="notice-preference-fields">
+              <label>Presupuesto desde (%) <input class="finput" name="budgetPercent" type="number" min="50" max="99" required></label>
+              <label>Anticipación para vencimientos <input class="finput" name="dueDays" type="number" min="0" max="14" required aria-describedby="noticeDaysHint"><small id="noticeDaysHint">Días antes del vencimiento</small></label>
+            </div>
+            <div class="notice-preference-fields">
+              <label class="notice-check"><input type="checkbox" name="digest"> Resumen diario</label>
+              <label>Hora argentina <input class="finput" name="digestTime" type="time" required></label>
+            </div>
+            <button type="submit" class="mini-btn primary">Guardar preferencias</button>
+          </form>
+          <div class="notice-push">
+            <strong>Avisos en este dispositivo</strong>
+            <small>La pantalla bloqueada muestra un mensaje general.</small>
+            <button type="button" class="mini-btn" id="noticePushToggle">Activar push</button>
+          </div>
+        </details>
+        <div class="notice-filters">
+          <label><span>Estado</span><select class="fsel" id="noticeState"><option value="pending">Pendientes</option><option value="unread">Sin leer</option><option value="snoozed">Postergadas</option><option value="resolved">Resueltas</option><option value="archived">Archivadas</option><option value="all">Todas</option></select></label>
+          <label><span>Categoría</span><select class="fsel" id="noticeGroup"><option value="">Todas</option></select></label>
+        </div>
+        <p id="noticeStatus" class="notice-status" role="status"></p>
+        <div id="noticeItems"></div>
+      </div>
+    </div>
+  </dialog>
   <script src="/finanzas.js?v=7" defer></script>
   <script src="/tareas.js?v=4" defer></script>
-  <script src="/mercado-pago.js?v=2" defer></script>
+  <script src="/mercado-pago.js?v=3" defer></script>
   <script src="/tarjetas.js?v=5" defer></script>
+  <script src="/avisos.js?v=1" defer></script>
 </body>
 </html>

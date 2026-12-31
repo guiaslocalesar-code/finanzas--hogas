@@ -47,7 +47,7 @@ const protectedMcp = new OAuthResourceServer<Env, { userId: string }>({
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const member = await getAppUserById(env, ctx.props.userId);
       if (!member?.active || member.role !== "superadmin") return new Response(null, { status: 403 });
-      const response = await handleAgentRequest(request, env, member.userId);
+      const response = await handleAgentRequest(request, env, member);
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     }

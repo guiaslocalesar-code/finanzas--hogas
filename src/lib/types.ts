@@ -202,6 +202,7 @@ export interface Env {
   DOT_TASK_USER_ID?: string;
   OAUTH_KV?: KVNamespace;
   MERCADO_PAGO_WRITES: DurableObjectNamespace<import("./mercado-pago-writes").MercadoPagoWriteCoordinator>;
+  HOUSEHOLD_NOTIFICATIONS: DurableObjectNamespace<import("./notifications").HouseholdNotifications>;
   MERCADO_PAGO_LEANDRO_TOKEN?: string;
   MERCADO_PAGO_LEANDRO_USER_ID?: string;
   MERCADO_PAGO_JOHANA_TOKEN?: string;

@@ -74,9 +74,10 @@ async function openMercadoPagoImport(account) {
   }
 }
 
-function openMercadoPagoInbox() {
+function openMercadoPagoInbox(accountId) {
   const options = (placeholder) => [new Option(placeholder, ""), ...mercadoPagoAccounts.map(({ id, holder }) => new Option(holder, id))];
   byId("mercadoPagoInboxAccount").replaceChildren(...options("Ambas cuentas"));
+  if (mercadoPagoAccounts.some(account => account.id === accountId)) setVal("mercadoPagoInboxAccount", accountId);
   byId("mercadoPagoStatementAccount").replaceChildren(...options("Elegí una cuenta"));
   byId("mercadoPagoStatementHelp").open = false;
   setVal("mercadoPagoStatementFile", "");

@@ -44,8 +44,21 @@ En **Tareas** (celular: **Más → Tareas**) podés elegir un día del calendari
 En /mcp/cabeza, OAuth identifica al administrador. Para el acceso privado por Bearer en /mcp se requiere configurar DOT_TASK_USER_ID con el ID de un superadmin activo. Sin esa vinculación, el token compartido queda fuera de las tareas personales.
 
 - listar_tareas, crear_tarea y actualizar_tarea admiten seguimiento por estado, fechaLimite, hora y minutosAntes (número, 0 para la hora exacta, -1 desactiva al editar). Para eliminar usá eliminar_tarea con tareaId solo si el usuario lo solicitó. El check no registra pagos.
-- El cliente debe programar consultas periódicas a consultar_recordatorios. Con incluirFuturos=true se incluyen avisos futuros. El cliente debe revisar listoParaAvisar y, tras notificar, llamar a confirmar_recordatorio con tareaId y avisoUTC. El servidor excluye avisos ya confirmados y tareas completadas o borradas. Reprogramar cambia el aviso y rechaza confirmaciones del horario anterior. La entrega depende de la conexión y de la frecuencia de revisión del cliente. Si se interrumpe entre entrega y confirmación, puede repetirse un aviso. Para deduplicar en el cliente usá tareaId y avisoUTC.
+- Con `consultar_recordatorios` pasá un `entregaId` UUID estable por revisión. El Worker reserva los avisos listos durante diez minutos. Reutilizá `entregaId` al reintentar la consulta. Usá `claveEntrega` como clave de deduplicación en el cliente o canal de envío. Después del envío, confirmá con `confirmar_recordatorio` y el par `avisoId`, `entregaId`. El Worker guarda la confirmación y acepta repetirla. Si el cliente pierde conexión antes de confirmarla, debe consultar su clave de entrega antes de reenviar. `incluirFuturos=true` incluye avisos de referencia sin reservar.
+- Los clientes anteriores pueden consultar tareas con `consultar_recordatorios` sin reserva y confirmar con `tareaId` y `avisoUTC` exactos. Para deduplicar los avisos de todas las secciones usá la conexión con reserva. Reprogramar o completar una tarea cancela el horario anterior.
 - En Tareas → Recordatorios hay una instrucción copiable para solicitar la revisión. Activá y verificá la programación en Cabeza para recibir notificaciones con la aplicación cerrada.
+
+## Notificaciones del hogar
+
+La campana abre los avisos de vencimientos, presupuestos, tareas con aviso, objetivos, reportes de Mercado Pago y operaciones pendientes agrupadas por cuenta. Las metas y tareas son privadas de su titular. Los avisos de Mercado Pago respetan el permiso de administrador de la bandeja. Los datos y estados se mantienen en el Worker de Finanzas Hogar, con su propio Durable Object y una separación por cuenta. Se reutilizan las hojas existentes. Archivar o leer un aviso no modifica su fuente, mientras que confirmar un pago o terminar una tarea desde su módulo resuelve el aviso cuando se vuelve a consultar.
+
+- `GET /api/notifications` devuelve avisos, preferencias y fuentes temporalmente no disponibles.
+- `PATCH /api/notifications` recibe `avisoId`, `accion` (`leer`, `no_leido`, `postergar`, `reactivar`, `archivar`) y `hastaUTC` al postergar. El horario se elige en hora argentina en la app.
+- `PUT /api/notifications/preferences` guarda categorías activas, umbral de presupuesto, anticipación de vencimientos y hora del resumen. Los valores iniciales son 80%, 3 días y 08:00 de Argentina.
+- `GET /api/notifications/push` provee la clave pública de suscripción. `PUT /api/notifications/push` vincula `deviceId` UUID y la suscripción del navegador o la quita con `subscription: null`. La suscripción se solicita desde la campana. En iPhone usá la app agregada a la pantalla de inicio. El aviso de pantalla bloqueada contiene solo un texto genérico.
+- `listar_notificaciones` admite filtro por grupo y estado resuelto. `actualizar_notificacion` cambia el estado del aviso con los mismos campos que la API. Ninguna de estas herramientas registra gastos ni inicia pagos.
+
+Cloudflare revisa push cada cinco minutos aunque la app esté cerrada. Se conservan los recibos por dispositivo y se reintentan los envíos que el proveedor no aceptó. Cabeza y push coordinan reservas y confirmaciones para evitar avisar dos veces por el mismo evento. Un navegador puede reemplazar notificaciones repetidas con la misma etiqueta si se interrumpe el proceso después de enviar y antes de guardar el recibo.
 
 ## Conectar un agente privado por MCP
 
