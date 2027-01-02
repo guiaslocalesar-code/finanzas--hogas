@@ -206,6 +206,7 @@ export interface Env {
   OAUTH_KV?: KVNamespace;
   MERCADO_PAGO_WRITES: DurableObjectNamespace<import("./mercado-pago-writes").MercadoPagoWriteCoordinator>;
   HOUSEHOLD_NOTIFICATIONS: DurableObjectNamespace<import("./notifications").HouseholdNotifications>;
+  HOUSEHOLD_VAULT: DurableObjectNamespace<import("./vault").HouseholdVault>;
   MERCADO_PAGO_LEANDRO_TOKEN?: string;
   MERCADO_PAGO_LEANDRO_USER_ID?: string;
   MERCADO_PAGO_JOHANA_TOKEN?: string;

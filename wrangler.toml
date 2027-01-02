@@ -30,6 +30,14 @@ class_name = "HouseholdNotifications"
 tag = "notificaciones-hogar-v1"
 new_sqlite_classes = ["HouseholdNotifications"]
 
+[[durable_objects.bindings]]
+name = "HOUSEHOLD_VAULT"
+class_name = "HouseholdVault"
+
+[[migrations]]
+tag = "contrasenas-hogar-v1"
+new_sqlite_classes = ["HouseholdVault"]
+
 [assets]
 directory = "./src/static"
 binding = "ASSETS"

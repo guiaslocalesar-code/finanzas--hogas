@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Contraseñas · Finanzas Hogar</title>
+  <link rel="stylesheet" href="/contrasenas.css?v=1">
+  <script src="/contrasenas.js?v=1" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="/">← Finanzas Hogar</a>
+      <button type="button" id="lock-vault" hidden>Bloquear</button>
+    </div>
+  </header>
+  <main>
+    <h1>Contraseñas de casa</h1>
+    <section class="card gate" id="gate" aria-labelledby="gate-title">
+      <div class="lock-icon" aria-hidden="true"></div>
+      <h2 id="gate-title">Caja privada</h2>
+      <p id="gate-description">Cargando la caja de tu cuenta…</p>
+      <a id="return-to-app" class="button primary" href="/" hidden>Ingresar a Finanzas Hogar</a>
+      <button id="retry" type="button" hidden>Reintentar</button>
+      <form id="unlock" hidden autocomplete="off">
+        <label for="passphrase">Clave maestra</label>
+        <input type="password" id="passphrase" maxlength="256" required aria-describedby="gate-description">
+        <div id="confirm-group" hidden>
+          <label for="passphrase-confirm">Repetí la clave maestra</label>
+          <input type="password" id="passphrase-confirm" maxlength="256" autocomplete="new-password">
+        </div>
+        <button id="unlock-button" class="primary" type="submit">Desbloquear</button>
+      </form>
+    </section>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <section id="vault" hidden aria-labelledby="entries-title">
+      <div class="list-header">
+        <div>
+          <h2 id="entries-title">Tus accesos</h2>
+          <p id="count"></p>
+        </div>
+        <label class="sr-only" for="filter">Buscar acceso</label>
+        <input id="filter" type="search" placeholder="Buscar acceso" autocomplete="off">
+      </div>
+      <ul id="entries" class="entries"></ul>
+      <div id="empty" class="card empty" hidden></div>
+      <button id="add" class="primary create" type="button">＋ Agregar acceso</button>
+    </section>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <header class="editor-header">
+      <h2 id="editor-title">Nuevo acceso</h2>
+      <button id="close-editor" type="button" aria-label="Cerrar">×</button>
+    </header>
+    <form id="entry-form" autocomplete="off">
+      <label for="entry-name">Nombre</label>
+      <input id="entry-name" placeholder="Ej. Wi‑Fi de casa" maxlength="100" required>
+      <label for="entry-user">Usuario <span>opcional</span></label>
+      <input id="entry-user" maxlength="180" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="entry-password">Contraseña</label>
+      <div class="secret-field">
+        <input type="password" id="entry-password" maxlength="512" autocomplete="off" required>
+        <button id="show-secret" type="button" aria-pressed="false">Mostrar</button>
+      </div>
+      <label for="entry-reference">Sitio o referencia <span>opcional</span></label>
+      <input id="entry-reference" maxlength="250" autocapitalize="off" spellcheck="false">
+      <label for="entry-notes">Notas <span>opcional</span></label>
+      <textarea id="entry-notes" maxlength="1200" rows="3"></textarea>
+      <p id="editor-status" class="status" role="status" aria-live="polite"></p>
+      <div class="editor-actions">
+        <button id="save-entry" class="primary" type="submit">Guardar acceso</button>
+        <button id="copy-secret" type="button" hidden>Copiar contraseña</button>
+        <button id="delete-entry" class="danger" type="button" hidden>Eliminar acceso</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

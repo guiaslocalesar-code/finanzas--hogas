@@ -18,9 +18,11 @@ import { mercadoPagoWriter, mercadoPagoWriteResult, payableWriter } from "./lib/
 import { transactionCategories } from "./lib/categories";
 import { patchTask, saveTask, taskCreate, taskId, taskPatch } from "./lib/tasks";
 import { notificationApi } from "./lib/notification-api";
+import { vaultApi } from "./lib/vault";
 import { deliverHouseholdPush, updateAvailableReports } from "./lib/notifications";
 export { MercadoPagoWriteCoordinator } from "./lib/mercado-pago-writes";
 export { HouseholdNotifications } from "./lib/notifications";
+export { HouseholdVault } from "./lib/vault";
 import {
   cardClassificationInput, cardImportInput, cardLinkInput, cardMonth, cardPaymentInput,
   cardRef, cardRequestId, cardUpdateInput, classifyCardLine, confirmCardPayment, getCardWorkspace, getLedgerDashboard,
@@ -114,9 +116,21 @@ app.get("/", async (c) => {
   return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
 });
 
+app.get("/contrasenas", async (c) => {
+  const html = await c.env.ASSETS.fetch(new URL("/contrasenas", c.req.url));
+  const response = new Response(html.body, html);
+  response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; require-trusted-types-for 'script'");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  return response;
+});
+app.get("/contrasenas.html", (c) => c.redirect("/contrasenas", 308));
+
 app.on("GET", [
   "/finanzas.css", "/finanzas.js", "/mercado-pago.js", "/tarjetas.js", "/tarjetas.css", "/tareas.js",
-  "/avisos.js", "/avisos.css", "/notificaciones-sw.js", "/brand-pedidosya.jpg", "/brand-uber.jpg",
+  "/avisos.js", "/avisos.css", "/notificaciones-sw.js", "/contrasenas.js", "/contrasenas.css", "/brand-pedidosya.jpg", "/brand-uber.jpg",
   "/card-logos/bna.png", "/card-logos/santander.jpg", "/card-logos/naranja-x.png", "/card-logos/mercado-pago.jpg", "/card-logos/visa.png"
 ], (c) => c.env.ASSETS.fetch(c.req.raw));
 
@@ -291,6 +305,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 app.route("/api/notifications", notificationApi);
+app.route("/api/vault", vaultApi);
 
 app.use("/debug/*", async (c, next) => {
   const sessionUser = await readSessionUser(c);

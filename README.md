@@ -30,6 +30,15 @@ En **Más → Objetivos**, cada cuenta puede crear metas de ahorro en ARS o USD,
 - `PATCH /api/goals/:id` acepta cambios a los campos del tipo registrado. La moneda y el tipo se fijan al crear el objetivo. Enviá el acumulado total para actualizar un monto.
 - Los registros anteriores de `ObjetivosPersonales` se leen como metas de ahorro. Los campos nuevos se agregan al final de la hoja.
 
+## Contraseñas del hogar
+
+**Contraseñas** está en el menú principal de escritorio y en **Más** en el celular. Cada cuenta tiene su propia caja. Al crearla se establece una clave maestra distinta de la clave de ingreso. La clave maestra se usa solo en el navegador y no tiene recuperación mediante la app.
+
+El navegador cifra nombres, usuarios, contraseñas, referencias y notas con Web Crypto. Deriva una clave AES-GCM de 256 bits con PBKDF2-HMAC-SHA256, 600.000 iteraciones y una sal aleatoria de 16 bytes. Cada guardado usa un IV aleatorio de 12 bytes. El Worker guarda solo el sobre cifrado en un Durable Object por cuenta. No se utiliza Google Sheets ni se exponen accesos por MCP. La caja se bloquea al salir de la página, al ocultarla o después de tres minutos de inactividad.
+
+- `GET /api/vault` exige sesión y devuelve únicamente el sobre cifrado y su revisión de la cuenta autenticada.
+- `PUT /api/vault` exige la misma sesión y origen, y recibe `owner`, `revision` y `sealed`. Una revisión que cambió en otro dispositivo devuelve 409 para evitar sobrescrituras.
+
 ## Tareas personales
 
 En **Tareas** (celular: **Más → Tareas**) podés elegir un día del calendario, agregar tareas, editarlas desde la derecha y marcarlas o reabrirlas. Cada sesión ve únicamente su lista. El módulo agrega al final de la hoja TareasPersonales las columnas dueTime, reminderMinutes, notifiedAt y deletedAt. Las filas anteriores conservan sus datos y quedan sin horario ni aviso. Cada hora se expresa en hora argentina (UTC−03:00).
